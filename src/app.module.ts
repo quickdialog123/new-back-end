@@ -18,6 +18,7 @@ import { GuestsModule } from './guests/guests.module.js';
 import { DatabaseExceptionFilter } from './common/errors/database-exception.filter.js';
 import { BroadcastCampaignsModule } from './broadcast-campaigns/broadcast-campaigns.module.js';
 import { RealtimeModule } from './realtime/realtime.module.js';
+import { ConversationsModule } from './conversations/conversations.module.js';
 
 @Module({
   imports: [
@@ -42,6 +43,7 @@ import { RealtimeModule } from './realtime/realtime.module.js';
     WhatsappModule,
     BroadcastCampaignsModule,
     RealtimeModule,
+    ConversationsModule,
   ],
   // Read this before start https://docs.nestjs.com/fundamentals/custom-providers
   providers: [

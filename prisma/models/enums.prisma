@@ -43,3 +43,14 @@ enum MessageType {
   TEXT
   TEMPLATE
 }
+
+enum ConversationStatus {
+  OPEN
+  CLOSED
+}
+
+enum MessageSource {
+  GUEST
+  STAFF
+  CAMPAIGN
+}
