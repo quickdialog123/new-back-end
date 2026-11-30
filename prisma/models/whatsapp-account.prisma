@@ -12,7 +12,8 @@ model WhatsAppAccount {
   createdAt            DateTime              @default(now())
   updatedAt            DateTime              @updatedAt
 
-  hotel Hotel @relation(fields: [hotelId], references: [id], onDelete: Restrict)
+  hotel        Hotel          @relation(fields: [hotelId], references: [id], onDelete: Restrict)
+  conversation Conversation[]
 
   @@index([hotelId])
 }

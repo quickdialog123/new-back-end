@@ -10,6 +10,8 @@ model User {
 
   refreshSessions RefreshSession[]
   hotel           Hotel?           @relation(fields: [hotelId], references: [id], onDelete: Restrict)
+  conversation    Conversation[]
+  messages        Message[]
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt

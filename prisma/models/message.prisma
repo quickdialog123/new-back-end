@@ -1,0 +1,24 @@
+model Message {
+  id             String  @id @default(uuid())
+  conversationId String
+  senderUserId   String?
+
+  whatsappId     String? @unique
+  idempotencyKey String? @unique
+
+  direction MessageDirection
+  status    MessageStatus
+  type      MessageType
+
+  content   String?
+  metadata  Json?
+  timestamp DateTime
+
+  conversation Conversation @relation(fields: [conversationId], references: [id], onDelete: Cascade)
+  senderUser   User?        @relation(fields: [senderUserId], references: [id], onDelete: SetNull)
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([conversationId, timestamp, id])
+}
