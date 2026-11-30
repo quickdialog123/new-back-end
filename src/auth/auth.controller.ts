@@ -27,6 +27,7 @@ import {
   ApiRefreshDocs,
 } from '@quickdialog/swagger/decorators/auth.decorator.js';
 import { durationToMs } from './auth.utils.js';
+import { SkipOriginCheck } from '@quickdialog/common/decorators/skip-origin-check.decorator.js';
 
 const REFRESH_TOKEN_COOKIE = 'refresh_token';
 
@@ -42,6 +43,7 @@ export class AuthController {
   @ApiLoginDocs()
   @Throttle({ default: { limit: 5, ttl: 60_000 } })
   @Post('login')
+  @SkipOriginCheck()
   async login(
     @Body({ schema: loginRequestSchema }) input: LoginDTO,
     @Req() request: FastifyRequest,
