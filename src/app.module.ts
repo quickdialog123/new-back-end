@@ -17,6 +17,8 @@ import { HotelModule } from './hotels/hotels.module.js';
 import { GuestsModule } from './guests/guests.module.js';
 import { DatabaseExceptionFilter } from './common/errors/database-exception.filter.js';
 import { BroadcastCampaignsModule } from './broadcast-campaigns/broadcast-campaigns.module.js';
+import { RealtimeModule } from './realtime/realtime.module.js';
+import { ConversationsModule } from './conversations/conversations.module.js';
 
 @Module({
   imports: [
@@ -40,6 +42,8 @@ import { BroadcastCampaignsModule } from './broadcast-campaigns/broadcast-campai
     LoggingModule,
     WhatsappModule,
     BroadcastCampaignsModule,
+    RealtimeModule,
+    ConversationsModule,
   ],
   // Read this before start https://docs.nestjs.com/fundamentals/custom-providers
   providers: [

@@ -4,7 +4,8 @@ model Conversation {
   guestId           String
   whatsappAccountId String
 
-  unreadCount    Int       @default(0)
+  status         ConversationStatus @default(OPEN)
+  unreadCount    Int                @default(0)
   lastMessageAt  DateTime?
   lastIncomingAt DateTime?
 
