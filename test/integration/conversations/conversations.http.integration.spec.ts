@@ -221,6 +221,218 @@ describe('Conversations HTTP integration', () => {
     ).toBe(1);
   });
 
+  it('paginates conversations without duplicates or missing records', async () => {
+    const account = await owner(
+      'conversation-pagination@example.com',
+      'pagination',
+    );
+
+    const whatsapp = await connectAccount(account.hotelId);
+
+    const timestamps = [
+      new Date('2026-01-03T12:00:00Z'),
+      new Date('2026-01-02T12:00:00Z'),
+      new Date('2026-01-02T12:00:00Z'),
+      null,
+      null,
+    ];
+
+    const conversations = [];
+
+    for (const [index, lastMessageAt] of timestamps.entries()) {
+      const guest = await createGuest(account.hotelId, String(1000 + index));
+
+      const conversation = await prisma.conversation.create({
+        data: {
+          hotelId: account.hotelId,
+          guestId: guest.id,
+          whatsappAccountId: whatsapp.id,
+          lastMessageAt,
+        },
+      });
+
+      conversations.push(conversation);
+    }
+
+    const expectedIds = [
+      conversations[0]!.id,
+      ...conversations
+        .slice(1, 3)
+        .map(({ id }) => id)
+        .sort()
+        .reverse(),
+      ...conversations
+        .slice(3)
+        .map(({ id }) => id)
+        .sort()
+        .reverse(),
+    ];
+
+    type Page = {
+      items: { id: string }[];
+      nextCursor: string | null;
+      hasMore: boolean;
+    };
+
+    const firstResponse = await app.inject({
+      method: 'GET',
+      url: '/api/conversations?limit=2',
+      headers: headers(account.authorization),
+    });
+
+    expect(firstResponse.statusCode).toBe(200);
+
+    const first = firstResponse.json<Page>();
+
+    expect(first.items.map(({ id }) => id)).toEqual(expectedIds.slice(0, 2));
+    expect(first.hasMore).toBe(true);
+    expect(first.nextCursor).toBe(first.items[1]!.id);
+
+    const secondResponse = await app.inject({
+      method: 'GET',
+      url: `/api/conversations?limit=2&cursor=${first.nextCursor}`,
+      headers: headers(account.authorization),
+    });
+
+    expect(secondResponse.statusCode).toBe(200);
+
+    const second = secondResponse.json<Page>();
+
+    expect(second.items.map(({ id }) => id)).toEqual(expectedIds.slice(2, 4));
+    expect(second.hasMore).toBe(true);
+    expect(second.nextCursor).toBe(second.items[1]!.id);
+
+    const thirdResponse = await app.inject({
+      method: 'GET',
+      url: `/api/conversations?limit=2&cursor=${second.nextCursor}`,
+      headers: headers(account.authorization),
+    });
+
+    expect(thirdResponse.statusCode).toBe(200);
+
+    const third = thirdResponse.json<Page>();
+
+    expect(third.items.map(({ id }) => id)).toEqual(expectedIds.slice(4));
+    expect(third.hasMore).toBe(false);
+    expect(third.nextCursor).toBeNull();
+
+    const receivedIds = [...first.items, ...second.items, ...third.items].map(
+      ({ id }) => id,
+    );
+
+    expect(receivedIds).toEqual(expectedIds);
+    expect(new Set(receivedIds).size).toBe(5);
+  });
+
+  it('preserves filters across conversation pages', async () => {
+    const account = await owner('conversation-filter@example.com', 'filter');
+
+    const whatsapp = await connectAccount(account.hotelId);
+
+    const fixtures = [
+      { status: 'OPEN', unreadCount: 1 },
+      { status: 'CLOSED', unreadCount: 1 },
+      { status: 'OPEN', unreadCount: 0 },
+      { status: 'OPEN', unreadCount: 2 },
+    ] as const;
+
+    const conversations = [];
+
+    for (const [index, fixture] of fixtures.entries()) {
+      const guest = await createGuest(account.hotelId, String(2000 + index));
+
+      conversations.push(
+        await prisma.conversation.create({
+          data: {
+            hotelId: account.hotelId,
+            guestId: guest.id,
+            whatsappAccountId: whatsapp.id,
+            lastMessageAt: new Date(Date.UTC(2026, 0, 4 - index)),
+            ...fixture,
+          },
+        }),
+      );
+    }
+
+    const url =
+      '/api/conversations?search=Ada&status=OPEN&unreadOnly=true&limit=1';
+
+    type Page = {
+      items: { id: string }[];
+      nextCursor: string | null;
+      hasMore: boolean;
+    };
+
+    const firstResponse = await app.inject({
+      method: 'GET',
+      url,
+      headers: headers(account.authorization),
+    });
+
+    expect(firstResponse.statusCode).toBe(200);
+
+    const first = firstResponse.json<Page>();
+
+    expect(first.items.map(({ id }) => id)).toEqual([conversations[0]!.id]);
+    expect(first.hasMore).toBe(true);
+    expect(first.nextCursor).toBe(conversations[0]!.id);
+
+    const secondResponse = await app.inject({
+      method: 'GET',
+      url: `${url}&cursor=${first.nextCursor}`,
+      headers: headers(account.authorization),
+    });
+
+    expect(secondResponse.statusCode).toBe(200);
+
+    const second = secondResponse.json<Page>();
+
+    expect(second.items.map(({ id }) => id)).toEqual([conversations[3]!.id]);
+    expect(second.hasMore).toBe(false);
+    expect(second.nextCursor).toBeNull();
+  });
+
+  it('rejects conversation cursors belonging to another hotel', async () => {
+    const first = await owner('cursor-first@example.com', 'cursor-first');
+
+    const second = await owner('cursor-second@example.com', 'cursor-second');
+
+    const guest = await createGuest(first.hotelId, '3001');
+    const whatsapp = await connectAccount(first.hotelId);
+
+    const conversation = await prisma.conversation.create({
+      data: {
+        hotelId: first.hotelId,
+        guestId: guest.id,
+        whatsappAccountId: whatsapp.id,
+      },
+    });
+
+    const response = await app.inject({
+      method: 'GET',
+      url: `/api/conversations?limit=2&cursor=${conversation.id}`,
+      headers: headers(second.authorization),
+    });
+
+    expect(response.statusCode).toBe(400);
+    expect(response.json()).toMatchObject({
+      message: 'Invalid conversation cursor',
+    });
+
+    const listResponse = await app.inject({
+      method: 'GET',
+      url: '/api/conversations',
+      headers: headers(second.authorization),
+    });
+
+    expect(listResponse.statusCode).toBe(200);
+    expect(listResponse.json()).toEqual({
+      items: [],
+      nextCursor: null,
+      hasMore: false,
+    });
+  });
+
   it('rejects invalid requests and missing WhatsApp accounts', async () => {
     const account = await owner('conversation-invalid@example.com', 'invalid');
     const guest = await createGuest(account.hotelId, 'Three');

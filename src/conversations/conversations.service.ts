@@ -367,7 +367,7 @@ export class ConversationsService {
         },
         select: {
           id: true,
-          createdAt: true,
+          timestamp: true,
         },
       });
 
@@ -384,12 +384,12 @@ export class ConversationsService {
           readAt: null,
           OR: [
             {
-              createdAt: {
-                lt: boundary.createdAt,
+              timestamp: {
+                lt: boundary.timestamp,
               },
             },
             {
-              createdAt: boundary.createdAt,
+              timestamp: boundary.timestamp,
               id: {
                 lte: boundary.id,
               },

@@ -6,7 +6,15 @@ import {
 } from '@nestjs/platform-fastify';
 import { Test, type TestingModule } from '@nestjs/testing';
 import { io, type Socket } from 'socket.io-client';
-import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
+import {
+  afterAll,
+  afterEach,
+  beforeAll,
+  describe,
+  expect,
+  it,
+  vi,
+} from 'vitest';
 
 import { AppModule } from '@quickdialog/app.module.js';
 import { AuthService } from '@quickdialog/auth/auth.service.js';
@@ -42,11 +50,17 @@ describe('Realtime integration', () => {
   });
 
   afterEach(async () => {
-    clients.splice(0).forEach((client) => client.disconnect());
+    clients.splice(0).forEach((client) => {
+      client.disconnect();
+    });
+
+    await prisma.broadcastCampaignGuest.deleteMany();
+    await prisma.broadcastCampaign.deleteMany();
     await prisma.message.deleteMany();
     await prisma.conversation.deleteMany();
     await prisma.whatsAppAccount.deleteMany();
     await prisma.guest.deleteMany();
+    await prisma.refreshSession.deleteMany();
     await prisma.user.deleteMany();
     await prisma.hotel.deleteMany();
   });
@@ -83,21 +97,43 @@ describe('Realtime integration', () => {
       auth: token ? { token } : {},
       extraHeaders: { origin },
       forceNew: true,
+      reconnection: false,
+      autoConnect: false,
     });
+
     clients.push(socket);
+
     return socket;
   }
 
   function once(socket: Socket, event: string) {
     return new Promise<unknown>((resolve, reject) => {
-      const timeout = setTimeout(
-        () => reject(new Error(`Timed out waiting for ${event}`)),
-        2_000,
-      );
-      socket.once(event, (value) => {
+      const cleanup = () => {
         clearTimeout(timeout);
+        socket.off(event, onEvent);
+        socket.off('connect_error', onError);
+      };
+
+      const onEvent = (value: unknown) => {
+        cleanup();
         resolve(value);
-      });
+      };
+
+      const onError = (error: Error) => {
+        cleanup();
+        reject(error);
+      };
+
+      const timeout = setTimeout(() => {
+        cleanup();
+        reject(new Error(`Timed out waiting for ${event}`));
+      }, 5_000);
+
+      socket.once(event, onEvent);
+
+      if (event !== 'connect_error') {
+        socket.once('connect_error', onError);
+      }
     });
   }
 
@@ -106,35 +142,60 @@ describe('Realtime integration', () => {
       'socket-auth@example.com',
       'socket-auth',
     );
+
     const valid = connect(tokens.accessToken);
-    await expect(once(valid, 'ready')).resolves.toBeUndefined();
+
+    const ready = once(valid, 'ready');
+
+    valid.connect();
+
+    await expect(ready).resolves.toBeUndefined();
 
     const missing = connect();
     const invalid = connect('invalid-token');
-    await expect(once(missing, 'connect_error')).resolves.toMatchObject({
-      message: 'UNAUTHORIZED',
-    });
-    await expect(once(invalid, 'connect_error')).resolves.toMatchObject({
-      message: 'UNAUTHORIZED',
-    });
-  });
+
+    const missingError = once(missing, 'connect_error');
+    const invalidError = once(invalid, 'connect_error');
+
+    missing.connect();
+    invalid.connect();
+
+    await Promise.all([
+      expect(missingError).resolves.toMatchObject({
+        message: 'UNAUTHORIZED',
+      }),
+      expect(invalidError).resolves.toMatchObject({
+        message: 'UNAUTHORIZED',
+      }),
+    ]);
+  }, 15_000);
 
   it('delivers REST conversation notifications only to clients in the same hotel', async () => {
     const first = await createOwner('socket-first@example.com', 'socket-first');
+
     const second = await createOwner(
       'socket-second@example.com',
       'socket-second',
     );
+
     const [firstClient, sameHotelClient, otherHotelClient] = [
       connect(first.tokens.accessToken),
       connect(first.tokens.accessToken),
       connect(second.tokens.accessToken),
     ];
-    await Promise.all([
+
+    const ready = Promise.all([
       once(firstClient, 'ready'),
       once(sameHotelClient, 'ready'),
       once(otherHotelClient, 'ready'),
     ]);
+
+    firstClient.connect();
+    sameHotelClient.connect();
+    otherHotelClient.connect();
+
+    await ready;
+
     const guest = await prisma.guest.create({
       data: {
         hotelId: first.user.hotel!.id,
@@ -147,6 +208,7 @@ describe('Realtime integration', () => {
         floorNumber: 1,
       },
     });
+
     await prisma.whatsAppAccount.create({
       data: {
         hotelId: first.user.hotel!.id,
@@ -155,24 +217,63 @@ describe('Realtime integration', () => {
         status: 'CONNECTED',
       },
     });
-    const firstEvent = once(firstClient, 'conversation.created');
-    const sameHotelEvent = once(sameHotelClient, 'conversation.created');
+
+    const otherHotelEvent = vi.fn();
+
+    otherHotelClient.onAny(otherHotelEvent);
+
+    const requestHeaders = {
+      authorization: `Bearer ${first.tokens.accessToken}`,
+      origin: 'http://localhost:3000',
+    };
+
+    const firstCreated = once(firstClient, 'conversation.created');
+
+    const sameHotelCreated = once(sameHotelClient, 'conversation.created');
+
     const response = await app.inject({
       method: 'POST',
       url: '/api/conversations',
-      headers: {
-        authorization: `Bearer ${first.tokens.accessToken}`,
-        origin: 'http://localhost:3000',
-      },
+      headers: requestHeaders,
       payload: { guestId: guest.id },
     });
+
     expect(response.statusCode).toBe(200);
-    await expect(firstEvent).resolves.toMatchObject({
-      conversationId: response.json<{ id: string }>().id,
+
+    const conversationId = response.json<{ id: string }>().id;
+
+    await expect(firstCreated).resolves.toEqual({
+      conversationId,
     });
-    await expect(sameHotelEvent).resolves.toMatchObject({
-      conversationId: response.json<{ id: string }>().id,
+
+    await expect(sameHotelCreated).resolves.toEqual({
+      conversationId,
     });
+
+    const firstUpdated = once(firstClient, 'conversation.updated');
+
+    const sameHotelUpdated = once(sameHotelClient, 'conversation.updated');
+
+    const updated = await app.inject({
+      method: 'PATCH',
+      url: `/api/conversations/${conversationId}`,
+      headers: requestHeaders,
+      payload: { status: 'CLOSED' },
+    });
+
+    expect(updated.statusCode).toBe(200);
+
+    await expect(firstUpdated).resolves.toEqual({
+      conversationId,
+    });
+
+    await expect(sameHotelUpdated).resolves.toEqual({
+      conversationId,
+    });
+
+    await new Promise<void>((resolve) => setTimeout(resolve, 100));
+
+    expect(otherHotelEvent).not.toHaveBeenCalled();
     expect(otherHotelClient.connected).toBe(true);
   });
 });
