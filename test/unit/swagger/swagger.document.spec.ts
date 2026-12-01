@@ -10,6 +10,8 @@ import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 
 import { AuthController } from '@quickdialog/auth/auth.controller.js';
 import { AuthService } from '@quickdialog/auth/auth.service.js';
+import { ConversationsController } from '@quickdialog/conversations/conversations.controller.js';
+import { ConversationsService } from '@quickdialog/conversations/conversations.service.js';
 import { BroadcastCampaignsController } from '@quickdialog/broadcast-campaigns/broadcast-campaigns.controller.js';
 import { BroadcastCampaignsService } from '@quickdialog/broadcast-campaigns/broadcast-campaigns.service.js';
 import { HealthController } from '@quickdialog/health/health.controller.js';
@@ -43,6 +45,7 @@ describe('Swagger API contract', () => {
     const moduleRef = await Test.createTestingModule({
       controllers: [
         AuthController,
+        ConversationsController,
         BroadcastCampaignsController,
         HealthController,
         GuestsController,
@@ -54,6 +57,7 @@ describe('Swagger API contract', () => {
       ],
       providers: [
         { provide: AuthService, useValue: {} },
+        { provide: ConversationsService, useValue: {} },
         { provide: BroadcastCampaignsService, useValue: {} },
         { provide: HealthService, useValue: {} },
         { provide: GuestsService, useValue: {} },
@@ -538,5 +542,74 @@ describe('Swagger API contract', () => {
       summary: 'Catalogs',
       parent: 'Whatsapp',
     });
+  });
+
+  it('documents all protected conversation operations with schemas and examples', () => {
+    const create = document.paths['/api/conversations'].post!;
+    const list = document.paths['/api/conversations'].get!;
+    const get = document.paths['/api/conversations/{id}'].get!;
+    const messages = document.paths['/api/conversations/{id}/messages'].get!;
+    const read = document.paths['/api/conversations/{id}/read'].post!;
+    const update = document.paths['/api/conversations/{id}'].patch!;
+
+    for (const operation of [create, list, get, messages, read, update]) {
+      expect(operation.security).toEqual([{ 'access-token': [] }]);
+      expect(operation.responses).toHaveProperty('401');
+      expect(operation.responses).toHaveProperty('403');
+      expect(operation.responses).toHaveProperty('429');
+    }
+
+    expect(create).toMatchObject({
+      summary: 'Find or create a conversation',
+      requestBody: {
+        required: true,
+        content: { 'application/json': { schema: { required: ['guestId'] } } },
+      },
+    });
+    expect(create.responses).toHaveProperty('200');
+    expect(create.responses).toHaveProperty('404');
+    expect(create.responses).toHaveProperty('409');
+    expect(list.parameters).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ name: 'search', in: 'query' }),
+        expect.objectContaining({ name: 'status', in: 'query' }),
+        expect.objectContaining({ name: 'unreadOnly', in: 'query' }),
+        expect.objectContaining({ name: 'cursor', in: 'query' }),
+        expect.objectContaining({ name: 'limit', in: 'query' }),
+      ]),
+    );
+    expect(list.responses['200']).toMatchObject({
+      content: {
+        'application/json': {
+          schema: {
+            properties: {
+              items: expect.any(Object),
+              nextCursor: expect.any(Object),
+              hasMore: expect.any(Object),
+            },
+          },
+        },
+      },
+    });
+    expect(get.responses).toHaveProperty('200');
+    expect(get.responses).toHaveProperty('404');
+    expect(messages.parameters).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ name: 'cursor', in: 'query' }),
+      ]),
+    );
+    expect(messages.responses).toHaveProperty('200');
+    expect(messages.responses).toHaveProperty('400');
+    expect(read.requestBody).toMatchObject({
+      content: {
+        'application/json': { schema: { required: ['lastReadMessageId'] } },
+      },
+    });
+    expect(read.responses).toHaveProperty('200');
+    expect(update.requestBody).toMatchObject({
+      content: { 'application/json': { schema: { required: ['status'] } } },
+    });
+    expect(update.responses).toHaveProperty('200');
+    expect(update.responses).toHaveProperty('404');
   });
 });

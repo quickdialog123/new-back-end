@@ -27,7 +27,6 @@ import {
   ApiRefreshDocs,
 } from '@quickdialog/swagger/decorators/auth.decorator.js';
 import { durationToMs } from './auth.utils.js';
-import { SkipOriginCheck } from '@quickdialog/common/decorators/skip-origin-check.decorator.js';
 
 const REFRESH_TOKEN_COOKIE = 'refresh_token';
 

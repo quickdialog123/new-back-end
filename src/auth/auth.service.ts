@@ -299,16 +299,22 @@ export class AuthService {
   }
 
   async authenticateSocket(token: string): Promise<SocketSession> {
-    const payload = await this.jwtService.verifyAsync<Record<string, unknown>>(
-      token,
-      {
-        algorithms: ['HS256'],
-        issuer: this.config.getOrThrow<string>('auth.accessToken.issuer'),
-        audience: this.config.getOrThrow<string>('auth.accessToken.audience'),
-      },
-    );
+    let payload: Record<string, unknown>;
+    let claims: JwtPayload;
 
-    const claims = jwtPayloadSchema.parse(payload);
+    try {
+      payload = await this.jwtService.verifyAsync<Record<string, unknown>>(
+        token,
+        {
+          algorithms: ['HS256'],
+          issuer: this.config.getOrThrow<string>('auth.accessToken.issuer'),
+          audience: this.config.getOrThrow<string>('auth.accessToken.audience'),
+        },
+      );
+      claims = jwtPayloadSchema.parse(payload);
+    } catch {
+      throw new UnauthorizedException();
+    }
 
     if (
       claims.role === 'SUPER_ADMIN' ||
