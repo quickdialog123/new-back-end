@@ -19,6 +19,14 @@ describe('Conversations HTTP integration', () => {
   let prisma: PrismaService;
 
   beforeAll(async () => {
+    if (
+      process.env.NODE_ENV !== 'test' ||
+      !process.env.DATABASE_URL ||
+      new URL(process.env.DATABASE_URL).pathname !== '/quickdialog_test'
+    ) {
+      throw new Error('Integration tests require the isolated test database');
+    }
+
     moduleRef = await Test.createTestingModule({
       imports: [AppModule],
     }).compile();
@@ -38,6 +46,8 @@ describe('Conversations HTTP integration', () => {
   });
 
   afterEach(async () => {
+    if (!prisma) return;
+
     await prisma.message.deleteMany();
     await prisma.conversation.deleteMany();
     await prisma.whatsAppAccount.deleteMany();
@@ -46,7 +56,9 @@ describe('Conversations HTTP integration', () => {
     await prisma.hotel.deleteMany();
   });
 
-  afterAll(async () => app.close());
+  afterAll(async () => {
+    if (app) await app.close();
+  });
 
   async function owner(email: string, token: string) {
     const user = await prisma.user.create({
@@ -107,6 +119,42 @@ describe('Conversations HTTP integration', () => {
         status: 'CONNECTED',
         displayPhoneNumber: '+15559990000',
         verifiedName: 'Test Hotel',
+      },
+    });
+  }
+
+  async function createStaff(hotelId: string, email: string) {
+    const user = await prisma.user.create({
+      data: {
+        email,
+        fullName: 'Conversation Staff',
+        passwordHash:
+          '$2b$12$c3BUQ0eh9XnCZ7YS2VZqbeAODr3TxWz15kgr3ZaPNJpReFKYSYsZO',
+        role: 'STAFF',
+        hotelId,
+      },
+    });
+
+    const login = await authService.login(
+      { email, password: 'Password123!' },
+      {},
+    );
+
+    return {
+      userId: user.id,
+      authorization: `Bearer ${login.accessToken}`,
+    };
+  }
+
+  async function createTestConversation(hotelId: string) {
+    const guest = await createGuest(hotelId, '5001');
+    const whatsapp = await connectAccount(hotelId);
+
+    return prisma.conversation.create({
+      data: {
+        hotelId,
+        guestId: guest.id,
+        whatsappAccountId: whatsapp.id,
       },
     });
   }
@@ -453,5 +501,265 @@ describe('Conversations HTTP integration', () => {
 
     expect(invalid.statusCode).toBe(400);
     expect(noAccount.statusCode).toBe(409);
+  });
+
+  it('allows exclusive assignment and owner override', async () => {
+    const account = await owner(
+      'assignment-owner@example.com',
+      'assignment-owner',
+    );
+    const first = await createStaff(
+      account.hotelId,
+      'assignment-first@example.com',
+    );
+    const second = await createStaff(
+      account.hotelId,
+      'assignment-second@example.com',
+    );
+    const conversation = await createTestConversation(account.hotelId);
+    const url = `/api/conversations/${conversation.id}`;
+
+    const assigned = await app.inject({
+      method: 'POST',
+      url: `${url}/assign`,
+      headers: headers(first.authorization),
+    });
+    expect(assigned.statusCode).toBe(200);
+    expect(assigned.json()).toMatchObject({
+      userId: first.userId,
+      user: { id: first.userId },
+    });
+
+    const duplicate = await app.inject({
+      method: 'POST',
+      url: `${url}/assign`,
+      headers: headers(first.authorization),
+    });
+    expect(duplicate.statusCode).toBe(200);
+    expect(duplicate.json()).toMatchObject({ userId: first.userId });
+
+    const watched = await app.inject({
+      method: 'GET',
+      url,
+      headers: headers(second.authorization),
+    });
+    expect(watched.statusCode).toBe(200);
+    expect(watched.json()).toMatchObject({ userId: first.userId });
+
+    for (const authorization of [second.authorization, account.authorization]) {
+      const conflict = await app.inject({
+        method: 'POST',
+        url: `${url}/assign`,
+        headers: headers(authorization),
+      });
+      expect(conflict.statusCode).toBe(409);
+    }
+
+    const forbidden = await app.inject({
+      method: 'POST',
+      url: `${url}/unassign`,
+      headers: headers(second.authorization),
+    });
+    expect(forbidden.statusCode).toBe(403);
+    expect(
+      await prisma.conversation.findUniqueOrThrow({
+        where: { id: conversation.id },
+      }),
+    ).toMatchObject({ userId: first.userId });
+
+    const released = await app.inject({
+      method: 'POST',
+      url: `${url}/unassign`,
+      headers: headers(account.authorization),
+    });
+    expect(released.statusCode).toBe(200);
+    expect(released.json()).toMatchObject({ userId: null, user: null });
+
+    const reassigned = await app.inject({
+      method: 'POST',
+      url: `${url}/assign`,
+      headers: headers(second.authorization),
+    });
+    expect(reassigned.statusCode).toBe(200);
+    expect(reassigned.json()).toMatchObject({ userId: second.userId });
+
+    for (let index = 0; index < 2; index++) {
+      const unassigned = await app.inject({
+        method: 'POST',
+        url: `${url}/unassign`,
+        headers: headers(second.authorization),
+      });
+      expect(unassigned.statusCode).toBe(200);
+      expect(unassigned.json()).toMatchObject({ userId: null, user: null });
+    }
+
+    expect(
+      await prisma.conversation.findUniqueOrThrow({
+        where: { id: conversation.id },
+      }),
+    ).toMatchObject({ userId: null });
+  }, 15_000);
+
+  it('allows only one user to assign a conversation concurrently', async () => {
+    const account = await owner(
+      'concurrent-owner@example.com',
+      'concurrent-owner',
+    );
+    const first = await createStaff(
+      account.hotelId,
+      'concurrent-first@example.com',
+    );
+    const second = await createStaff(
+      account.hotelId,
+      'concurrent-second@example.com',
+    );
+    const conversation = await createTestConversation(account.hotelId);
+
+    const responses = await Promise.all(
+      [first, second].map((staff) =>
+        app.inject({
+          method: 'POST',
+          url: `/api/conversations/${conversation.id}/assign`,
+          headers: headers(staff.authorization),
+        }),
+      ),
+    );
+
+    expect(
+      responses.map(({ statusCode }) => statusCode).sort((a, b) => a - b),
+    ).toEqual([200, 409]);
+
+    const winner = responses[0]!.statusCode === 200 ? first : second;
+    const successful = responses.find(({ statusCode }) => statusCode === 200)!;
+
+    expect(successful.json()).toMatchObject({ userId: winner.userId });
+    expect(
+      await prisma.conversation.findUniqueOrThrow({
+        where: { id: conversation.id },
+      }),
+    ).toMatchObject({ userId: winner.userId });
+  }, 15_000);
+
+  it('rejects assignment operations from another hotel', async () => {
+    const first = await owner(
+      'assignment-hotel-a@example.com',
+      'assignment-hotel-a',
+    );
+    const second = await owner(
+      'assignment-hotel-b@example.com',
+      'assignment-hotel-b',
+    );
+    const conversation = await createTestConversation(first.hotelId);
+    const url = `/api/conversations/${conversation.id}`;
+
+    const assigned = await app.inject({
+      method: 'POST',
+      url: `${url}/assign`,
+      headers: headers(first.authorization),
+    });
+    expect(assigned.statusCode).toBe(200);
+    const { userId } = assigned.json<{ userId: string }>();
+
+    for (const action of ['assign', 'unassign']) {
+      const response = await app.inject({
+        method: 'POST',
+        url: `${url}/${action}`,
+        headers: headers(second.authorization),
+      });
+      expect(response.statusCode).toBe(404);
+    }
+
+    expect(
+      await prisma.conversation.findUniqueOrThrow({
+        where: { id: conversation.id },
+      }),
+    ).toMatchObject({ userId });
+  });
+
+  it('requires an open conversation for assignment but allows release when closed', async () => {
+    const account = await owner(
+      'closed-assignment@example.com',
+      'closed-assignment',
+    );
+    const conversation = await createTestConversation(account.hotelId);
+    const url = `/api/conversations/${conversation.id}`;
+    const requestHeaders = headers(account.authorization);
+
+    await prisma.conversation.update({
+      where: { id: conversation.id },
+      data: { status: 'CLOSED' },
+    });
+
+    const rejected = await app.inject({
+      method: 'POST',
+      url: `${url}/assign`,
+      headers: requestHeaders,
+    });
+    expect(rejected.statusCode).toBe(409);
+
+    const reopened = await app.inject({
+      method: 'PATCH',
+      url,
+      headers: requestHeaders,
+      payload: { status: 'OPEN' },
+    });
+    expect(reopened.statusCode).toBe(200);
+
+    const assigned = await app.inject({
+      method: 'POST',
+      url: `${url}/assign`,
+      headers: requestHeaders,
+    });
+    expect(assigned.statusCode).toBe(200);
+    const { userId } = assigned.json<{ userId: string }>();
+    expect(userId).toEqual(expect.any(String));
+
+    const closed = await app.inject({
+      method: 'PATCH',
+      url,
+      headers: requestHeaders,
+      payload: { status: 'CLOSED' },
+    });
+    expect(closed.statusCode).toBe(200);
+    expect(closed.json()).toMatchObject({ status: 'CLOSED', userId });
+
+    const released = await app.inject({
+      method: 'POST',
+      url: `${url}/unassign`,
+      headers: requestHeaders,
+    });
+    expect(released.statusCode).toBe(200);
+    expect(released.json()).toMatchObject({ status: 'CLOSED', userId: null });
+  });
+
+  it('validates assignment IDs and authentication', async () => {
+    const account = await owner(
+      'invalid-assignment@example.com',
+      'invalid-assignment',
+    );
+    const conversation = await createTestConversation(account.hotelId);
+
+    for (const action of ['assign', 'unassign']) {
+      const invalid = await app.inject({
+        method: 'POST',
+        url: `/api/conversations/invalid/${action}`,
+        headers: headers(account.authorization),
+      });
+      expect(invalid.statusCode).toBe(400);
+
+      const missing = await app.inject({
+        method: 'POST',
+        url: `/api/conversations/99999999-9999-4999-8999-999999999999/${action}`,
+        headers: headers(account.authorization),
+      });
+      expect(missing.statusCode).toBe(404);
+
+      const unauthorized = await app.inject({
+        method: 'POST',
+        url: `/api/conversations/${conversation.id}/${action}`,
+        headers: { origin: 'http://localhost:3000' },
+      });
+      expect(unauthorized.statusCode).toBe(401);
+    }
   });
 });

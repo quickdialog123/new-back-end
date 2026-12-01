@@ -1,13 +1,14 @@
 import {
   BadRequestException,
   ConflictException,
+  ForbiddenException,
   Injectable,
   NotFoundException,
 } from '@nestjs/common';
 
 import { PrismaService } from '@quickdialog/database/prisma.service.js';
 import { RealtimeGateway } from '@quickdialog/realtime/realtime.gateway.js';
-import type { Prisma } from '@quickdialog/generated/prisma/client.js';
+import { UserRole, type Prisma } from '@quickdialog/generated/prisma/client.js';
 
 import type {
   CreateConversationDTO,
@@ -16,6 +17,7 @@ import type {
   MarkConversationAsReadDTO,
   UpdateConversationDTO,
 } from './schemas/conversation.schema.js';
+import { AuthenticatedUser } from '@quickdialog/auth/types/authenticated-user.type.js';
 
 /**
  *  https://developers.facebook.com/documentation/business-messaging/whatsapp/messages/send-messages#customer-service-windows
@@ -148,6 +150,7 @@ export class ConversationsService {
     });
 
     if (count > 0) {
+      // placeholder
       this.realtime.notifyConversation(
         hotelId,
         'conversation.created',
@@ -464,6 +467,77 @@ export class ConversationsService {
     );
 
     return this.presentConversation(conversation);
+  }
+
+  async assign(user: AuthenticatedUser, id: string) {
+    const hotelId = user.hotelId!;
+
+    const { count } = await this.prisma.conversation.updateMany({
+      where: {
+        id,
+        hotelId,
+        status: 'OPEN',
+        userId: null,
+      },
+      data: {
+        userId: user.userId,
+      },
+    });
+
+    const conversation = await this.findOne(hotelId, id);
+
+    if (count === 0) {
+      if (conversation.status === 'CLOSED') {
+        throw new ConflictException('Conversation is closed');
+      }
+
+      if (conversation.userId === user.userId) {
+        return conversation;
+      }
+
+      throw new ConflictException(
+        'Conversation is already assigned or assignment has changed',
+      );
+    }
+
+    this.realtime.notifyConversation(hotelId, 'conversation.updated', id);
+
+    return conversation;
+  }
+
+  async unassign(user: AuthenticatedUser, id: string) {
+    const hotelId = user.hotelId!;
+
+    const { count } = await this.prisma.conversation.updateMany({
+      where: {
+        id,
+        hotelId,
+        userId: user.role === UserRole.OWNER ? { not: null } : user.userId,
+      },
+      data: {
+        userId: null,
+      },
+    });
+
+    const conversation = await this.findOne(hotelId, id);
+
+    if (count === 0) {
+      if (conversation.userId === null) {
+        return conversation;
+      }
+
+      if (user.role !== UserRole.OWNER && conversation.userId !== user.userId) {
+        throw new ForbiddenException(
+          'Only the assigned user or owner can unassign this conversation',
+        );
+      }
+
+      throw new ConflictException('Conversation assignment has changed');
+    }
+
+    this.realtime.notifyConversation(hotelId, 'conversation.updated', id);
+
+    return conversation;
   }
 
   private async assertConversation(

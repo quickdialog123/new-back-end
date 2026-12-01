@@ -2,6 +2,10 @@ import { applyDecorators, HttpStatus } from '@nestjs/common';
 import {
   ApiBearerAuth,
   ApiBody,
+  ApiConflictResponse,
+  ApiForbiddenResponse,
+  ApiNotFoundResponse,
+  ApiOkResponse,
   ApiOperation,
   ApiParam,
   ApiQuery,
@@ -361,5 +365,39 @@ export function ApiUpdateConversationDocs() {
       HttpStatus.NOT_FOUND,
       'Conversation not found for the authenticated hotel',
     ),
+  );
+}
+
+export function ApiAssignConversationDocs() {
+  return applyDecorators(
+    ApiOperation({
+      summary: 'Assign conversation to the authenticated user',
+    }),
+    ApiOkResponse({
+      description: 'Conversation assigned successfully',
+    }),
+    ApiNotFoundResponse({
+      description: 'Conversation not found',
+    }),
+    ApiConflictResponse({
+      description: 'Conversation is closed or already assigned',
+    }),
+  );
+}
+
+export function ApiUnassignConversationDocs() {
+  return applyDecorators(
+    ApiOperation({
+      summary: 'Unassign a conversation',
+    }),
+    ApiOkResponse({
+      description: 'Conversation unassigned successfully',
+    }),
+    ApiNotFoundResponse({
+      description: 'Conversation not found',
+    }),
+    ApiForbiddenResponse({
+      description: 'Only the assigned user or owner can unassign',
+    }),
   );
 }

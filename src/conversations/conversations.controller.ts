@@ -21,6 +21,8 @@ import {
   ApiListConversationMessagesDocs,
   ApiMarkConversationAsReadDocs,
   ApiUpdateConversationDocs,
+  ApiAssignConversationDocs,
+  ApiUnassignConversationDocs,
 } from '@quickdialog/swagger/decorators/conversations.decorator.js';
 import { ConversationsService } from './conversations.service.js';
 import {
@@ -110,5 +112,27 @@ export class ConversationsController {
     input: UpdateConversationDTO,
   ) {
     return this.conversationsService.update(user.hotelId!, id, input);
+  }
+
+  @Post(':id/assign')
+  @HttpCode(HttpStatus.OK)
+  @ApiAssignConversationDocs()
+  assign(
+    @CurrentUser() user: AuthenticatedUser,
+    @Param({ schema: conversationIdParamSchema })
+    { id }: ConversationIdParamDTO,
+  ) {
+    return this.conversationsService.assign(user, id);
+  }
+
+  @Post(':id/unassign')
+  @HttpCode(HttpStatus.OK)
+  @ApiUnassignConversationDocs()
+  unassign(
+    @CurrentUser() user: AuthenticatedUser,
+    @Param({ schema: conversationIdParamSchema })
+    { id }: ConversationIdParamDTO,
+  ) {
+    return this.conversationsService.unassign(user, id);
   }
 }

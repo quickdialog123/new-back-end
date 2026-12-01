@@ -1,10 +1,13 @@
 import {
   BadRequestException,
   ConflictException,
+  ForbiddenException,
   NotFoundException,
 } from '@nestjs/common';
 import { describe, expect, it, vi } from 'vitest';
 
+import type { AuthenticatedUser } from '@quickdialog/auth/types/authenticated-user.type.js';
+import { UserRole } from '@quickdialog/generated/prisma/client.js';
 import { ConversationsService } from '@quickdialog/conversations/conversations.service.js';
 
 const hotelId = '11111111-1111-4111-8111-111111111111';
@@ -278,9 +281,11 @@ describe('ConversationsService', () => {
         .fn()
         .mockResolvedValue([{ id: conversationId, unreadCount: 2 }]),
       message: {
-        findFirst: vi
-          .fn()
-          .mockResolvedValue({ id: 'message-id', createdAt: new Date() }),
+        findFirst: vi.fn().mockResolvedValue({
+          id: 'message-id',
+          createdAt: new Date('2026-01-02T10:00:00Z'),
+          timestamp: new Date('2026-01-02T10:00:00Z'),
+        }),
         updateMany,
         count: vi.fn().mockResolvedValue(1),
       },
@@ -384,5 +389,221 @@ describe('ConversationsService', () => {
       'conversation.updated',
       conversationId,
     );
+  });
+});
+
+describe('Conversation assignment', () => {
+  const staff: AuthenticatedUser = {
+    userId: '55555555-5555-4555-8555-555555555555',
+    sessionId: 'staff-session',
+    hotelId,
+    role: UserRole.STAFF,
+  };
+  const owner: AuthenticatedUser = {
+    userId: '66666666-6666-4666-8666-666666666666',
+    sessionId: 'owner-session',
+    hotelId,
+    role: UserRole.OWNER,
+  };
+  const otherUserId = '77777777-7777-4777-8777-777777777777';
+
+  function setup(
+    count: number,
+    record: ReturnType<typeof conversation> | null,
+  ) {
+    const updateMany = vi.fn().mockResolvedValue({ count });
+    const findFirst = vi.fn().mockResolvedValue(record);
+    const notifyConversation = vi.fn();
+    const service = new ConversationsService(
+      { conversation: { updateMany, findFirst } } as never,
+      { notifyConversation } as never,
+    );
+    return { service, updateMany, findFirst, notifyConversation };
+  }
+
+  describe('assign', () => {
+    it.each([staff, owner])(
+      'allows $role to assign an available conversation',
+      async (user) => {
+        const { service, updateMany, findFirst, notifyConversation } = setup(
+          1,
+          conversation({
+            userId: user.userId,
+            user: { id: user.userId, fullName: 'Assigned User' },
+          }),
+        );
+
+        await expect(
+          service.assign(user, conversationId),
+        ).resolves.toMatchObject({
+          id: conversationId,
+          userId: user.userId,
+          user: { id: user.userId },
+        });
+        expect(updateMany).toHaveBeenCalledWith({
+          where: { id: conversationId, hotelId, status: 'OPEN', userId: null },
+          data: { userId: user.userId },
+        });
+        expect(findFirst).toHaveBeenCalledWith(
+          expect.objectContaining({ where: { id: conversationId, hotelId } }),
+        );
+        expect(notifyConversation).toHaveBeenCalledExactlyOnceWith(
+          hotelId,
+          'conversation.updated',
+          conversationId,
+        );
+      },
+    );
+
+    it('does not emit an event when already assigned to the same user', async () => {
+      const { service, notifyConversation } = setup(
+        0,
+        conversation({ userId: staff.userId }),
+      );
+      await expect(
+        service.assign(staff, conversationId),
+      ).resolves.toMatchObject({
+        userId: staff.userId,
+      });
+      expect(notifyConversation).not.toHaveBeenCalled();
+    });
+
+    it.each([staff, owner])(
+      'rejects $role when another user is assigned',
+      async (user) => {
+        const { service, notifyConversation } = setup(
+          0,
+          conversation({ userId: otherUserId }),
+        );
+        await expect(
+          service.assign(user, conversationId),
+        ).rejects.toBeInstanceOf(ConflictException);
+        expect(notifyConversation).not.toHaveBeenCalled();
+      },
+    );
+
+    it('rejects assignment when the conversation is closed', async () => {
+      const { service, notifyConversation } = setup(
+        0,
+        conversation({ status: 'CLOSED' }),
+      );
+      await expect(
+        service.assign(staff, conversationId),
+      ).rejects.toBeInstanceOf(ConflictException);
+      expect(notifyConversation).not.toHaveBeenCalled();
+    });
+
+    it('rejects missing or cross-hotel conversations', async () => {
+      const { service, notifyConversation } = setup(0, null);
+      await expect(
+        service.assign(staff, conversationId),
+      ).rejects.toBeInstanceOf(NotFoundException);
+      expect(notifyConversation).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('unassign', () => {
+    it('allows staff to release their assignment', async () => {
+      const { service, updateMany, notifyConversation } = setup(
+        1,
+        conversation(),
+      );
+      await expect(
+        service.unassign(staff, conversationId),
+      ).resolves.toMatchObject({
+        userId: null,
+        user: null,
+      });
+      expect(updateMany).toHaveBeenCalledWith({
+        where: { id: conversationId, hotelId, userId: staff.userId },
+        data: { userId: null },
+      });
+      expect(notifyConversation).toHaveBeenCalledExactlyOnceWith(
+        hotelId,
+        'conversation.updated',
+        conversationId,
+      );
+    });
+
+    it('allows owner to force unassign a conversation', async () => {
+      const { service, updateMany, notifyConversation } = setup(
+        1,
+        conversation(),
+      );
+      await expect(
+        service.unassign(owner, conversationId),
+      ).resolves.toMatchObject({
+        userId: null,
+      });
+      expect(updateMany).toHaveBeenCalledWith({
+        where: { id: conversationId, hotelId, userId: { not: null } },
+        data: { userId: null },
+      });
+      expect(notifyConversation).toHaveBeenCalledExactlyOnceWith(
+        hotelId,
+        'conversation.updated',
+        conversationId,
+      );
+    });
+
+    it('rejects staff trying to unassign another user', async () => {
+      const { service, notifyConversation } = setup(
+        0,
+        conversation({ userId: otherUserId }),
+      );
+      await expect(
+        service.unassign(staff, conversationId),
+      ).rejects.toBeInstanceOf(ForbiddenException);
+      expect(notifyConversation).not.toHaveBeenCalled();
+    });
+
+    it.each([staff, owner])(
+      'does not emit an event when already unassigned ($role)',
+      async (user) => {
+        const { service, notifyConversation } = setup(0, conversation());
+        await expect(
+          service.unassign(user, conversationId),
+        ).resolves.toMatchObject({
+          userId: null,
+        });
+        expect(notifyConversation).not.toHaveBeenCalled();
+      },
+    );
+
+    it('allows unassignment of a closed conversation', async () => {
+      const { service, notifyConversation } = setup(
+        1,
+        conversation({ status: 'CLOSED' }),
+      );
+      await expect(
+        service.unassign(staff, conversationId),
+      ).resolves.toMatchObject({
+        status: 'CLOSED',
+        userId: null,
+      });
+      expect(notifyConversation).toHaveBeenCalledTimes(1);
+    });
+
+    it.each([staff, owner])(
+      'rejects missing or cross-hotel conversations ($role)',
+      async (user) => {
+        const { service, notifyConversation } = setup(0, null);
+        await expect(
+          service.unassign(user, conversationId),
+        ).rejects.toBeInstanceOf(NotFoundException);
+        expect(notifyConversation).not.toHaveBeenCalled();
+      },
+    );
+
+    it('rejects when assignment changes during the operation', async () => {
+      const { service, notifyConversation } = setup(
+        0,
+        conversation({ userId: otherUserId }),
+      );
+      await expect(
+        service.unassign(owner, conversationId),
+      ).rejects.toBeInstanceOf(ConflictException);
+      expect(notifyConversation).not.toHaveBeenCalled();
+    });
   });
 });
