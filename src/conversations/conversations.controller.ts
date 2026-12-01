@@ -37,8 +37,6 @@ import {
   type MarkConversationAsReadDTO,
   type UpdateConversationDTO,
 } from './schemas/conversation.schema.js';
-import { RealtimeGateway } from '@quickdialog/realtime/realtime.gateway.js';
-import { SkipOriginCheck } from '@quickdialog/common/decorators/skip-origin-check.decorator.js';
 
 @ApiTags('Conversations')
 @Roles(UserRole.OWNER, UserRole.STAFF)
