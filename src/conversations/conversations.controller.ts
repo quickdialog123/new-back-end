@@ -44,10 +44,7 @@ import { SkipOriginCheck } from '@quickdialog/common/decorators/skip-origin-chec
 @Roles(UserRole.OWNER, UserRole.STAFF)
 @Controller('conversations')
 export class ConversationsController {
-  constructor(
-    private readonly conversationsService: ConversationsService,
-    private readonly realtime: RealtimeGateway,
-  ) {}
+  constructor(private readonly conversationsService: ConversationsService) {}
 
   @Post()
   @HttpCode(HttpStatus.OK)
