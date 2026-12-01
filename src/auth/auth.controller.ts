@@ -43,7 +43,6 @@ export class AuthController {
   @ApiLoginDocs()
   @Throttle({ default: { limit: 5, ttl: 60_000 } })
   @Post('login')
-  @SkipOriginCheck()
   async login(
     @Body({ schema: loginRequestSchema }) input: LoginDTO,
     @Req() request: FastifyRequest,

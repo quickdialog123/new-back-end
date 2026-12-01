@@ -15,6 +15,7 @@ import type {
   RealtimeServer,
   RealtimeSocket,
 } from './realtime.types.js';
+import { PinoLogger } from 'nestjs-pino';
 
 @WebSocketGateway({
   transports: ['websocket'],
@@ -32,9 +33,12 @@ export class RealtimeGateway
 
   constructor(
     private readonly authService: AuthService,
-    config: ConfigService,
+    private readonly config: ConfigService,
+    private readonly logger: PinoLogger,
   ) {
-    this.allowedOrigins = config
+    this.logger.setContext(RealtimeGateway.name);
+
+    this.allowedOrigins = this.config
       .getOrThrow<string>('app.corsOrigin')
       .split(',')
       .map((origin) => origin.trim());
@@ -78,10 +82,7 @@ export class RealtimeGateway
         return;
       }
 
-      const timeout = setTimeout(
-        () => client.disconnect(true),
-        Math.min(remaining, 2_147_483_647),
-      );
+      const timeout = setTimeout(() => client.disconnect(true), remaining);
 
       client.once('disconnect', () => {
         clearTimeout(timeout);
@@ -93,6 +94,8 @@ export class RealtimeGateway
         client.emit('ready');
       }
     } catch {
+      this.logger.warn({ socketId: client.id }, 'Socket initialization failed');
+
       client.disconnect(true);
     }
   }

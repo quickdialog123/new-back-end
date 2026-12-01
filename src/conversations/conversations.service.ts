@@ -1,5 +1,6 @@
 import {
   BadRequestException,
+  ConflictException,
   Injectable,
   NotFoundException,
 } from '@nestjs/common';
@@ -125,31 +126,36 @@ export class ConversationsService {
     });
 
     if (!whatsappAccount) {
-      throw new NotFoundException('No connected WhatsApp account');
+      throw new ConflictException('No connected WhatsApp account');
     }
 
-    const where = {
-      hotelId_whatsappAccountId_guestId: {
-        hotelId,
-        whatsappAccountId: whatsappAccount.id,
-        guestId,
-      },
+    const data = {
+      hotelId,
+      guestId,
+      whatsappAccountId: whatsappAccount.id,
     };
 
-    const conversation = await this.prisma.conversation.upsert({
-      where,
-      update: {},
-      create: {
-        hotelId,
-        guestId,
-        whatsappAccountId: whatsappAccount.id,
-      },
-      select: {
-        id: true,
-      },
+    const { count } = await this.prisma.conversation.createMany({
+      data,
+      skipDuplicates: true,
     });
 
-    return this.findOne(hotelId, conversation.id);
+    const conversation = await this.prisma.conversation.findUniqueOrThrow({
+      where: {
+        hotelId_whatsappAccountId_guestId: data,
+      },
+      select: conversationSelect,
+    });
+
+    if (count > 0) {
+      this.realtime.notifyConversation(
+        hotelId,
+        'conversation.created',
+        conversation.id,
+      );
+    }
+
+    return this.presentConversation(conversation);
   }
 
   async findAll(hotelId: string, query: ListConversationsQueryDTO) {
@@ -163,25 +169,27 @@ export class ConversationsService {
       }),
       ...(search && {
         guest: {
-          OR: [
-            {
-              firstName: {
-                contains: search,
-                mode: 'insensitive',
+          AND: search.split(/\s+/).map((term) => ({
+            OR: [
+              {
+                firstName: {
+                  contains: term,
+                  mode: 'insensitive',
+                },
               },
-            },
-            {
-              lastName: {
-                contains: search,
-                mode: 'insensitive',
+              {
+                lastName: {
+                  contains: term,
+                  mode: 'insensitive',
+                },
               },
-            },
-            {
-              phoneNumber: {
-                contains: search,
+              {
+                phoneNumber: {
+                  contains: term,
+                },
               },
-            },
-          ],
+            ],
+          })),
         },
       }),
     };

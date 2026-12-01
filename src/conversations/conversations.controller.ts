@@ -10,13 +10,19 @@ import {
   Query,
 } from '@nestjs/common';
 import { ApiTags } from '@nestjs/swagger';
-
 import type { AuthenticatedUser } from '@quickdialog/auth/types/authenticated-user.type.js';
 import { CurrentUser } from '@quickdialog/common/decorators/current-user.decorator.js';
 import { Roles } from '@quickdialog/common/decorators/roles.decorator.js';
 import { UserRole } from '@quickdialog/generated/prisma/client.js';
+import {
+  ApiCreateConversationDocs,
+  ApiGetConversationDocs,
+  ApiListConversationsDocs,
+  ApiListConversationMessagesDocs,
+  ApiMarkConversationAsReadDocs,
+  ApiUpdateConversationDocs,
+} from '@quickdialog/swagger/decorators/conversations.decorator.js';
 import { ConversationsService } from './conversations.service.js';
-
 import {
   conversationIdParamSchema,
   createConversationSchema,
@@ -31,15 +37,21 @@ import {
   type MarkConversationAsReadDTO,
   type UpdateConversationDTO,
 } from './schemas/conversation.schema.js';
+import { RealtimeGateway } from '@quickdialog/realtime/realtime.gateway.js';
+import { SkipOriginCheck } from '@quickdialog/common/decorators/skip-origin-check.decorator.js';
 
 @ApiTags('Conversations')
 @Roles(UserRole.OWNER, UserRole.STAFF)
 @Controller('conversations')
 export class ConversationsController {
-  constructor(private readonly conversationsService: ConversationsService) {}
+  constructor(
+    private readonly conversationsService: ConversationsService,
+    private readonly realtime: RealtimeGateway,
+  ) {}
 
   @Post()
   @HttpCode(HttpStatus.OK)
+  @ApiCreateConversationDocs()
   findOrCreate(
     @CurrentUser() user: AuthenticatedUser,
     @Body({ schema: createConversationSchema })
@@ -49,6 +61,7 @@ export class ConversationsController {
   }
 
   @Get()
+  @ApiListConversationsDocs()
   findAll(
     @CurrentUser() user: AuthenticatedUser,
     @Query({ schema: listConversationsQuerySchema })
@@ -58,6 +71,7 @@ export class ConversationsController {
   }
 
   @Get(':id')
+  @ApiGetConversationDocs()
   findOne(
     @CurrentUser() user: AuthenticatedUser,
     @Param({ schema: conversationIdParamSchema })
@@ -67,6 +81,7 @@ export class ConversationsController {
   }
 
   @Get(':id/messages')
+  @ApiListConversationMessagesDocs()
   findMessages(
     @CurrentUser() user: AuthenticatedUser,
     @Param({ schema: conversationIdParamSchema })
@@ -79,6 +94,7 @@ export class ConversationsController {
 
   @Post(':id/read')
   @HttpCode(HttpStatus.OK)
+  @ApiMarkConversationAsReadDocs()
   markAsRead(
     @CurrentUser() user: AuthenticatedUser,
     @Param({ schema: conversationIdParamSchema })
@@ -90,6 +106,7 @@ export class ConversationsController {
   }
 
   @Patch(':id')
+  @ApiUpdateConversationDocs()
   update(
     @CurrentUser() user: AuthenticatedUser,
     @Param({ schema: conversationIdParamSchema })
