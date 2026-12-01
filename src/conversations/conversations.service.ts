@@ -255,15 +255,13 @@ export class ConversationsService {
       take: limit + 1,
     });
 
-    const hasMore = conversations.length > limit;
-    const items = conversations.slice(0, limit);
+    const page = this.paginate(conversations, limit);
 
     return {
-      items: items.map((conversation) =>
+      ...page,
+      items: page.items.map((conversation) =>
         this.presentConversation(conversation),
       ),
-      nextCursor: hasMore ? (items.at(-1)?.id ?? null) : null,
-      hasMore,
     };
   }
 
@@ -337,14 +335,7 @@ export class ConversationsService {
       take: limit + 1,
     });
 
-    const hasMore = messages.length > limit;
-    const items = messages.slice(0, limit);
-
-    return {
-      items,
-      nextCursor: hasMore ? (items.at(-1)?.id ?? null) : null,
-      hasMore,
-    };
+    return this.paginate(messages, limit);
   }
 
   async markAsRead(
@@ -508,6 +499,17 @@ export class ConversationsService {
       windowExpiresAt,
       isWindowOpen:
         windowExpiresAt !== null && windowExpiresAt.getTime() > Date.now(),
+    };
+  }
+
+  private paginate<T extends { id: string }>(records: T[], limit: number) {
+    const hasMore = records.length > limit;
+    const items = records.slice(0, limit);
+
+    return {
+      items,
+      nextCursor: hasMore ? (items.at(-1)?.id ?? null) : null,
+      hasMore,
     };
   }
 }
