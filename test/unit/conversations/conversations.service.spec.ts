@@ -150,6 +150,49 @@ describe('ConversationsService', () => {
     ).rejects.toBeInstanceOf(BadRequestException);
   });
 
+  it('uses timestamp/ID and null-message cursor boundaries', async () => {
+    const findFirst = vi
+      .fn()
+      .mockResolvedValueOnce({
+        id: conversationId,
+        lastMessageAt: new Date('2026-01-02T10:00:00.000Z'),
+      })
+      .mockResolvedValueOnce({ id: conversationId, lastMessageAt: null });
+    const findMany = vi.fn().mockResolvedValue([]);
+    const service = new ConversationsService(
+      { conversation: { findFirst, findMany } } as never,
+      {} as never,
+    );
+
+    await service.findAll(hotelId, {
+      cursor: conversationId,
+      limit: 20,
+      unreadOnly: false,
+    });
+    expect(findMany).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        where: expect.objectContaining({ AND: expect.any(Array) }),
+      }),
+    );
+    await service.findAll(hotelId, {
+      cursor: conversationId,
+      limit: 20,
+      unreadOnly: false,
+    });
+    expect(findMany).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        where: expect.objectContaining({
+          AND: expect.arrayContaining([
+            expect.objectContaining({
+              lastMessageAt: null,
+              id: { lt: conversationId },
+            }),
+          ]),
+        }),
+      }),
+    );
+  });
+
   it('returns details only for the current hotel and calculates the service window', async () => {
     const service = new ConversationsService(
       {
@@ -184,12 +227,10 @@ describe('ConversationsService', () => {
           findFirst: vi.fn().mockResolvedValue({ id: conversationId }),
         },
         message: {
-          findFirst: vi
-            .fn()
-            .mockResolvedValue({
-              id: 'message-2',
-              timestamp: new Date('2026-01-02T10:00:00.000Z'),
-            }),
+          findFirst: vi.fn().mockResolvedValue({
+            id: 'message-2',
+            timestamp: new Date('2026-01-02T10:00:00.000Z'),
+          }),
           findMany: messageFindMany,
         },
       } as never,
@@ -273,6 +314,51 @@ describe('ConversationsService', () => {
       lastReadMessageId: 'message-id',
     });
     expect(realtime.notifyConversation).toHaveBeenCalledTimes(1);
+  });
+
+  it('rejects missing conversations and message boundaries when marking as read', async () => {
+    const missingConversation = new ConversationsService(
+      {
+        $transaction: vi.fn((callback) =>
+          callback({ $queryRaw: vi.fn().mockResolvedValue([]) }),
+        ),
+      } as never,
+      {} as never,
+    );
+    await expect(
+      missingConversation.markAsRead(hotelId, conversationId, {
+        lastReadMessageId: 'message-id',
+      }),
+    ).rejects.toBeInstanceOf(NotFoundException);
+
+    const missingBoundary = new ConversationsService(
+      {
+        $transaction: vi.fn((callback) =>
+          callback({
+            $queryRaw: vi
+              .fn()
+              .mockResolvedValue([{ id: conversationId, unreadCount: 0 }]),
+            message: { findFirst: vi.fn().mockResolvedValue(null) },
+          }),
+        ),
+      } as never,
+      {} as never,
+    );
+    await expect(
+      missingBoundary.markAsRead(hotelId, conversationId, {
+        lastReadMessageId: 'message-id',
+      }),
+    ).rejects.toBeInstanceOf(BadRequestException);
+  });
+
+  it('rejects message requests for missing or cross-hotel conversations', async () => {
+    const service = new ConversationsService(
+      { conversation: { findFirst: vi.fn().mockResolvedValue(null) } } as never,
+      {} as never,
+    );
+    await expect(
+      service.findMessages(hotelId, conversationId, { limit: 30 }),
+    ).rejects.toBeInstanceOf(NotFoundException);
   });
 
   it('updates only the hotel conversation and emits an update', async () => {

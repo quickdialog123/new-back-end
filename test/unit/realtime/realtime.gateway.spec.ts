@@ -162,6 +162,48 @@ describe('RealtimeGateway', () => {
     immediate.data.session = { ...session, expiresAt: Date.now() - 1 };
     await gateway.handleConnection(immediate as never);
     expect(immediate.disconnect).toHaveBeenCalledWith(true);
+
+    const cleanedUp = client();
+    auth.authenticateSocket.mockResolvedValue({
+      ...session,
+      expiresAt: Date.now() + 1_000,
+    });
+    cleanedUp.data.session = { ...session, expiresAt: Date.now() + 1_000 };
+    await gateway.handleConnection(cleanedUp as never);
+    cleanedUp.listeners.get('disconnect')?.();
+    await vi.advanceTimersByTimeAsync(1_000);
+    expect(cleanedUp.disconnect).not.toHaveBeenCalled();
+  });
+
+  it('stops initialization when the second authentication disconnects the socket', async () => {
+    const { gateway, auth } = setup();
+    const socket = client();
+    socket.data.session = session;
+    auth.authenticateSocket.mockImplementation(async () => {
+      socket.connected = false;
+      return session;
+    });
+
+    await gateway.handleConnection(socket as never);
+
+    expect(socket.join).toHaveBeenCalledTimes(1);
+    expect(socket.emit).not.toHaveBeenCalled();
+  });
+
+  it('logs and disconnects sockets when initialization fails', async () => {
+    const { gateway, logger } = setup();
+    const socket = client({
+      join: vi.fn().mockRejectedValue(new Error('join failed')),
+    });
+    socket.data.session = session;
+
+    await gateway.handleConnection(socket as never);
+
+    expect(logger.warn).toHaveBeenCalledWith(
+      { socketId: 'socket-id' },
+      'Socket initialization failed',
+    );
+    expect(socket.disconnect).toHaveBeenCalledWith(true);
   });
 
   it('broadcasts conversation and message notifications to only the hotel room', () => {
@@ -207,5 +249,20 @@ describe('RealtimeGateway', () => {
     gateway.onModuleDestroy();
     revocations.next({ scope: 'family', id: 'family-id' });
     expect(disconnectSockets).not.toHaveBeenCalled();
+  });
+
+  it('disconnects every socket with hotel access', () => {
+    const { gateway } = setup();
+    const disconnectSockets = vi.fn();
+    const server = {
+      use: vi.fn(),
+      in: vi.fn().mockReturnValue({ disconnectSockets }),
+    };
+    gateway.afterInit(server as never);
+    gateway['server'] = server as never;
+
+    gateway.disconnectHotel('hotel-id');
+
+    expect(disconnectSockets).toHaveBeenCalledWith(true);
   });
 });
