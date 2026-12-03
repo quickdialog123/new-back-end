@@ -3,6 +3,7 @@ import bcrypt from 'bcryptjs';
 
 import { PrismaService } from '@quickdialog/database/prisma.service.js';
 import type { CreateHotelDTO, UpdateHotelDTO } from './schemas/hotel.schema.js';
+import { RealtimeGateway } from '@quickdialog/realtime/realtime.gateway.js';
 
 const hotelSelect = {
   id: true,
@@ -27,7 +28,10 @@ const createdHotelSelect = {
 
 @Injectable()
 export class HotelsService {
-  constructor(private readonly prisma: PrismaService) {}
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly realtime: RealtimeGateway,
+  ) {}
 
   async create(input: CreateHotelDTO) {
     const passwordHash = await bcrypt.hash(input.owner.password, 12);
@@ -112,6 +116,8 @@ export class HotelsService {
         },
         data: { revokedAt: new Date() },
       });
+
+      this.realtime.disconnectHotel(id);
 
       return hotel;
     });

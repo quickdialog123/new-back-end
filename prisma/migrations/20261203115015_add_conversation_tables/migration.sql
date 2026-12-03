@@ -13,6 +13,12 @@ CREATE TYPE "MessageStatus" AS ENUM ('RECEIVED', 'PENDING', 'SENT', 'DELIVERED',
 -- CreateEnum
 CREATE TYPE "MessageType" AS ENUM ('TEXT', 'TEMPLATE');
 
+-- CreateEnum
+CREATE TYPE "ConversationStatus" AS ENUM ('OPEN', 'CLOSED');
+
+-- CreateEnum
+CREATE TYPE "MessageSource" AS ENUM ('GUEST', 'STAFF', 'CAMPAIGN');
+
 -- AlterTable
 ALTER TABLE "BroadcastCampaignGuest" ALTER COLUMN "status" SET NOT NULL,
 ALTER COLUMN "status" SET DEFAULT 'PENDING';
@@ -23,6 +29,7 @@ CREATE TABLE "Conversation" (
     "hotelId" TEXT NOT NULL,
     "guestId" TEXT NOT NULL,
     "whatsappAccountId" TEXT NOT NULL,
+    "status" "ConversationStatus" NOT NULL DEFAULT 'OPEN',
     "unreadCount" INTEGER NOT NULL DEFAULT 0,
     "lastMessageAt" TIMESTAMP(3),
     "lastIncomingAt" TIMESTAMP(3),
@@ -41,11 +48,13 @@ CREATE TABLE "Message" (
     "whatsappId" TEXT,
     "idempotencyKey" TEXT,
     "direction" "MessageDirection" NOT NULL,
+    "source" "MessageSource" NOT NULL,
     "status" "MessageStatus" NOT NULL,
     "type" "MessageType" NOT NULL,
     "content" TEXT,
     "metadata" JSONB,
     "timestamp" TIMESTAMP(3) NOT NULL,
+    "readAt" TIMESTAMP(3),
     "createdAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
     "updatedAt" TIMESTAMP(3) NOT NULL,
 

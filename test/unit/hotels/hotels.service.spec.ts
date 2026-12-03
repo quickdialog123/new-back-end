@@ -2,9 +2,9 @@ import { NotFoundException } from '@nestjs/common';
 import { Test } from '@nestjs/testing';
 import bcrypt from 'bcryptjs';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-
 import { PrismaService } from '@quickdialog/database/prisma.service.js';
 import { HotelsService } from '@quickdialog/hotels/hotels.service.js';
+import { RealtimeGateway } from '@quickdialog/realtime/realtime.gateway.js';
 
 vi.mock('bcryptjs', () => ({ default: { hash: vi.fn() } }));
 
@@ -28,12 +28,20 @@ describe('HotelsService', () => {
     $transaction: vi.fn((callback) => callback(transactionClient)),
   };
 
+  const realtime = {
+    disconnectHotel: vi.fn(),
+  };
+
   beforeEach(async () => {
     vi.clearAllMocks();
     vi.mocked(bcrypt.hash).mockResolvedValue('hashed-password' as never);
 
     const moduleRef = await Test.createTestingModule({
-      providers: [HotelsService, { provide: PrismaService, useValue: prisma }],
+      providers: [
+        HotelsService,
+        { provide: PrismaService, useValue: prisma },
+        { provide: RealtimeGateway, useValue: realtime },
+      ],
     }).compile();
     service = moduleRef.get(HotelsService);
   });
@@ -126,5 +134,18 @@ describe('HotelsService', () => {
       data: { revokedAt: expect.any(Date) },
     });
     expect(result).not.toHaveProperty('token');
+    expect(realtime.disconnectHotel).toHaveBeenCalledExactlyOnceWith(
+      'hotel-id',
+    );
+  });
+
+  it('does not disconnect hotel sockets when deactivation fails', async () => {
+    prisma.$transaction.mockRejectedValueOnce(new Error('Database error'));
+
+    await expect(service.deactivate('hotel-id')).rejects.toThrow(
+      'Database error',
+    );
+
+    expect(realtime.disconnectHotel).not.toHaveBeenCalled();
   });
 });

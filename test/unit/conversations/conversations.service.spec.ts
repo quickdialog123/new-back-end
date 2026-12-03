@@ -32,6 +32,11 @@ function conversation(overrides: Record<string, unknown> = {}) {
       firstName: 'Ada',
       lastName: 'Lovelace',
       phoneNumber: '+15550000000',
+      floorNumber: 4,
+      checkInDate: new Date('2026-01-01T15:00:00.000Z'),
+      checkOutDate: new Date('2026-01-05T11:00:00.000Z'),
+      marketingConsent: true,
+      address: '4 Analytical Engine Way',
     },
     user: null,
     whatsappAccount: {
@@ -197,9 +202,10 @@ describe('ConversationsService', () => {
   });
 
   it('returns details only for the current hotel and calculates the service window', async () => {
+    const findFirst = vi.fn().mockResolvedValue(conversation());
     const service = new ConversationsService(
       {
-        conversation: { findFirst: vi.fn().mockResolvedValue(conversation()) },
+        conversation: { findFirst },
       } as never,
       {} as never,
     );
@@ -209,7 +215,29 @@ describe('ConversationsService', () => {
       id: conversationId,
       windowExpiresAt: new Date('2026-01-03T09:00:00.000Z'),
       lastMessage: null,
+      guest: {
+        floorNumber: 4,
+        checkInDate: new Date('2026-01-01T15:00:00.000Z'),
+        checkOutDate: new Date('2026-01-05T11:00:00.000Z'),
+        marketingConsent: true,
+        address: '4 Analytical Engine Way',
+      },
     });
+    expect(findFirst).toHaveBeenCalledWith(
+      expect.objectContaining({
+        select: expect.objectContaining({
+          guest: {
+            select: expect.objectContaining({
+              floorNumber: true,
+              checkInDate: true,
+              checkOutDate: true,
+              marketingConsent: true,
+              address: true,
+            }),
+          },
+        }),
+      }),
+    );
 
     const missing = new ConversationsService(
       { conversation: { findFirst: vi.fn().mockResolvedValue(null) } } as never,

@@ -66,6 +66,11 @@ const conversationSelect = {
       firstName: true,
       lastName: true,
       phoneNumber: true,
+      floorNumber: true,
+      checkInDate: true,
+      checkOutDate: true,
+      marketingConsent: true,
+      address: true,
     },
   },
   user: {
