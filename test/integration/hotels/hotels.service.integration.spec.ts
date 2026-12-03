@@ -8,6 +8,7 @@ import { DatabaseModule } from '@quickdialog/database/database.module.js';
 import { PrismaService } from '@quickdialog/database/prisma.service.js';
 import { HotelModule } from '@quickdialog/hotels/hotels.module.js';
 import { HotelsService } from '@quickdialog/hotels/hotels.service.js';
+import { RealtimeGateway } from '@quickdialog/realtime/realtime.gateway.js';
 
 describe('HotelsService integration', () => {
   let moduleRef: TestingModule;
@@ -36,7 +37,10 @@ describe('HotelsService integration', () => {
         DatabaseModule,
         HotelModule,
       ],
-    }).compile();
+    })
+      .overrideProvider(RealtimeGateway)
+      .useValue({ disconnectHotel() {} })
+      .compile();
     await moduleRef.init();
     hotelsService = moduleRef.get(HotelsService);
     prisma = moduleRef.get(PrismaService);
