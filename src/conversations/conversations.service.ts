@@ -67,6 +67,7 @@ const conversationSelect = {
       lastName: true,
       phoneNumber: true,
       floorNumber: true,
+      roomNumber: true,
       checkInDate: true,
       checkOutDate: true,
       marketingConsent: true,

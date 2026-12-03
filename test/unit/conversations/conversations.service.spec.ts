@@ -33,6 +33,7 @@ function conversation(overrides: Record<string, unknown> = {}) {
       lastName: 'Lovelace',
       phoneNumber: '+15550000000',
       floorNumber: 4,
+      roomNumber: 10,
       checkInDate: new Date('2026-01-01T15:00:00.000Z'),
       checkOutDate: new Date('2026-01-05T11:00:00.000Z'),
       marketingConsent: true,
@@ -217,6 +218,7 @@ describe('ConversationsService', () => {
       lastMessage: null,
       guest: {
         floorNumber: 4,
+        roomNumber: 10,
         checkInDate: new Date('2026-01-01T15:00:00.000Z'),
         checkOutDate: new Date('2026-01-05T11:00:00.000Z'),
         marketingConsent: true,
@@ -231,6 +233,7 @@ describe('ConversationsService', () => {
               floorNumber: true,
               checkInDate: true,
               checkOutDate: true,
+              roomNumber: true,
               marketingConsent: true,
               address: true,
             }),
