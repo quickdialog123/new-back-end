@@ -20,8 +20,12 @@ const user = {
   passwordHash: 'hashed-password',
   fullName: 'Owner',
   role: 'OWNER' as const,
-  hotelId: null,
+  hotelId: 'c5497c67-4e65-4644-bbb9-e9fb40f76627',
   active: true,
+  hotel: {
+    id: 'c5497c67-4e65-4644-bbb9-e9fb40f76627',
+    active: true,
+  },
   lastLoginAt: null,
   createdAt: new Date(),
   updatedAt: new Date(),
@@ -39,10 +43,13 @@ describe('AuthService', () => {
   const userUpdate = vi.fn();
 
   const sessionFindUnique = vi.fn();
+  const sessionFindFirst = vi.fn();
   const sessionCreate = vi.fn();
   const sessionUpdateMany = vi.fn();
+  const sessionUpdateManyAndReturn = vi.fn();
 
   const signAsync = vi.fn();
+  const verifyAsync = vi.fn();
 
   const transactionClient = {
     user: {
@@ -62,7 +69,9 @@ describe('AuthService', () => {
 
     refreshSession: {
       findUnique: sessionFindUnique,
+      findFirst: sessionFindFirst,
       updateMany: sessionUpdateMany,
+      updateManyAndReturn: sessionUpdateManyAndReturn,
     },
 
     $transaction: vi.fn(
@@ -76,6 +85,8 @@ describe('AuthService', () => {
       const values: Record<string, string> = {
         'auth.refreshToken.ttl': '7d',
         'auth.session.maxTtl': '30d',
+        'auth.accessToken.issuer': 'quickdialog-api',
+        'auth.accessToken.audience': 'quickdialog-web',
       };
 
       return values[key];
@@ -98,6 +109,7 @@ describe('AuthService', () => {
           provide: JwtService,
           useValue: {
             signAsync,
+            verifyAsync,
           },
         },
         {
@@ -136,6 +148,9 @@ describe('AuthService', () => {
         where: {
           email: user.email,
         },
+        include: {
+          hotel: true,
+        },
       });
 
       expect(userUpdate).toHaveBeenCalledWith({
@@ -173,7 +188,7 @@ describe('AuthService', () => {
 
         sid: '8d234fad-ceec-4f64-bb1b-1459c0b16cd7',
 
-        hotelId: null,
+        hotelId: 'c5497c67-4e65-4644-bbb9-e9fb40f76627',
 
         role: 'OWNER',
       });
@@ -233,6 +248,50 @@ describe('AuthService', () => {
           metadata,
         ),
       ).rejects.toBeInstanceOf(UnauthorizedException);
+    });
+
+    it('rejects a hotel-bound user with no hotel or an inactive hotel', async () => {
+      vi.mocked(bcrypt.compare).mockResolvedValue(true as never);
+
+      userFindUnique.mockResolvedValueOnce({ ...user, hotel: null });
+      await expect(
+        service.login(
+          { email: user.email, password: 'Password123!' },
+          metadata,
+        ),
+      ).rejects.toBeInstanceOf(UnauthorizedException);
+
+      userFindUnique.mockResolvedValueOnce({
+        ...user,
+        hotel: { ...user.hotel, active: false },
+      });
+      await expect(
+        service.login(
+          { email: user.email, password: 'Password123!' },
+          metadata,
+        ),
+      ).rejects.toBeInstanceOf(UnauthorizedException);
+    });
+
+    it('allows a super admin with no hotel', async () => {
+      userFindUnique.mockResolvedValue({
+        ...user,
+        role: 'SUPER_ADMIN',
+        hotelId: null,
+        hotel: null,
+      });
+      vi.mocked(bcrypt.compare).mockResolvedValue(true as never);
+      sessionCreate.mockResolvedValue({ id: 'super-admin-session-id' });
+
+      await expect(
+        service.login(
+          { email: user.email, password: 'Password123!' },
+          metadata,
+        ),
+      ).resolves.toEqual({
+        accessToken: 'access-token',
+        refreshToken: expect.any(String),
+      });
     });
   });
 
@@ -421,6 +480,26 @@ describe('AuthService', () => {
       });
     });
 
+    it('revokes the family when a hotel-bound user loses their hotel access', async () => {
+      sessionFindUnique.mockResolvedValue({
+        ...currentSession,
+        user: { ...user, hotel: null },
+      });
+      sessionUpdateMany.mockResolvedValue({ count: 1 });
+
+      await expect(
+        service.refresh('missing-hotel-token', metadata),
+      ).rejects.toBeInstanceOf(UnauthorizedException);
+
+      expect(sessionUpdateMany).toHaveBeenCalledWith({
+        where: {
+          familyId: currentSession.familyId,
+          revokedAt: null,
+        },
+        data: { revokedAt: expect.any(Date) },
+      });
+    });
+
     it('revokes the family when refresh token was already consumed concurrently', async () => {
       sessionFindUnique.mockResolvedValue(currentSession);
 
@@ -455,17 +534,19 @@ describe('AuthService', () => {
     it('does nothing if refresh token is missing', async () => {
       await service.logout(undefined);
 
-      expect(sessionUpdateMany).not.toHaveBeenCalled();
+      expect(sessionUpdateManyAndReturn).not.toHaveBeenCalled();
     });
 
     it('revokes the active refresh session', async () => {
-      sessionUpdateMany.mockResolvedValue({
-        count: 1,
-      });
+      const revocations: unknown[] = [];
+      const subscription = service.socketRevocations$.subscribe((event) =>
+        revocations.push(event),
+      );
+      sessionUpdateManyAndReturn.mockResolvedValue([{ id: 'session-id' }]);
 
       await service.logout('refresh-token');
 
-      expect(sessionUpdateMany).toHaveBeenCalledWith({
+      expect(sessionUpdateManyAndReturn).toHaveBeenCalledWith({
         where: {
           tokenHash: expect.any(String),
 
@@ -475,7 +556,21 @@ describe('AuthService', () => {
         data: {
           revokedAt: expect.any(Date),
         },
+        select: { id: true },
       });
+      expect(revocations).toEqual([{ scope: 'session', id: 'session-id' }]);
+      subscription.unsubscribe();
+    });
+
+    it('does not emit a revocation when no active session matches', async () => {
+      const next = vi.fn();
+      const subscription = service.socketRevocations$.subscribe(next);
+      sessionUpdateManyAndReturn.mockResolvedValue([]);
+
+      await service.logout('refresh-token');
+
+      expect(next).not.toHaveBeenCalled();
+      subscription.unsubscribe();
     });
   });
 
@@ -498,6 +593,96 @@ describe('AuthService', () => {
           revokedAt: expect.any(Date),
         },
       });
+    });
+
+    it('emits a user revocation after revoking active sessions', async () => {
+      const next = vi.fn();
+      const subscription = service.socketRevocations$.subscribe(next);
+      sessionUpdateMany.mockResolvedValue({ count: 0 });
+
+      await service.logoutAll(user.id);
+
+      expect(next).toHaveBeenCalledWith({ scope: 'user', id: user.id });
+      subscription.unsubscribe();
+    });
+  });
+
+  describe('authenticateSocket', () => {
+    const payload = {
+      sub: user.id,
+      sid: '8d234fad-ceec-4f64-bb1b-1459c0b16cd7',
+      hotelId: user.hotelId,
+      role: 'OWNER',
+      exp: Math.floor(Date.now() / 1000) + 300,
+    };
+
+    it('returns an active session using the earliest token or session expiry', async () => {
+      const refreshExpiry = new Date(Date.now() + 60_000);
+      const absoluteExpiry = new Date(Date.now() + 120_000);
+      verifyAsync.mockResolvedValue(payload);
+      sessionFindFirst.mockResolvedValue({
+        familyId: 'family-id',
+        expiresAt: refreshExpiry,
+        absoluteExpiresAt: absoluteExpiry,
+      });
+
+      await expect(service.authenticateSocket('access-token')).resolves.toEqual(
+        {
+          userId: user.id,
+          sessionId: payload.sid,
+          familyId: 'family-id',
+          hotelId: user.hotelId,
+          expiresAt: refreshExpiry.getTime(),
+        },
+      );
+      expect(sessionFindFirst).toHaveBeenCalledWith(
+        expect.objectContaining({
+          where: expect.objectContaining({
+            id: payload.sid,
+            userId: user.id,
+            revokedAt: null,
+            expiresAt: { gt: expect.any(Date) },
+            absoluteExpiresAt: { gt: expect.any(Date) },
+            user: expect.objectContaining({
+              active: true,
+              role: 'OWNER',
+              hotelId: user.hotelId,
+              hotel: { active: true },
+            }),
+          }),
+        }),
+      );
+    });
+
+    it('rejects invalid tokens, invalid payloads, and super admins', async () => {
+      verifyAsync.mockRejectedValueOnce(new Error('invalid token'));
+      await expect(service.authenticateSocket('bad')).rejects.toBeInstanceOf(
+        UnauthorizedException,
+      );
+
+      verifyAsync.mockResolvedValueOnce({ ...payload, sid: 'invalid' });
+      await expect(
+        service.authenticateSocket('bad-payload'),
+      ).rejects.toBeInstanceOf(UnauthorizedException);
+
+      verifyAsync.mockResolvedValueOnce({
+        ...payload,
+        role: 'SUPER_ADMIN',
+        hotelId: null,
+      });
+      await expect(
+        service.authenticateSocket('super-admin'),
+      ).rejects.toBeInstanceOf(UnauthorizedException);
+      expect(sessionFindFirst).not.toHaveBeenCalled();
+    });
+
+    it('rejects a missing, expired, revoked, inactive, or mismatched session', async () => {
+      verifyAsync.mockResolvedValue(payload);
+      sessionFindFirst.mockResolvedValue(null);
+
+      await expect(
+        service.authenticateSocket('access-token'),
+      ).rejects.toBeInstanceOf(UnauthorizedException);
     });
   });
 });
