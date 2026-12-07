@@ -20,7 +20,6 @@ import {
   conversationResponseExample,
   emptyConversationResponseExample,
   conversationListResponseExample,
-  messageListResponseExample,
   markConversationAsReadRequestExample,
   markConversationAsReadResponseExample,
 } from '../examples/conversations.examples.js';
@@ -31,7 +30,6 @@ import {
   markConversationAsReadRequestSwaggerSchema,
   conversationResponseSwaggerSchema,
   conversationListResponseSwaggerSchema,
-  messageListResponseSwaggerSchema,
   markConversationAsReadResponseSwaggerSchema,
 } from '../schemas/conversations.swagger.js';
 
@@ -204,61 +202,6 @@ export function ApiGetConversationDocs() {
     }),
 
     ApiErrorResponse(HttpStatus.BAD_REQUEST, 'Invalid conversation ID'),
-
-    ApiErrorResponse(
-      HttpStatus.NOT_FOUND,
-      'Conversation not found for the authenticated hotel',
-    ),
-  );
-}
-
-export function ApiListConversationMessagesDocs() {
-  return applyDecorators(
-    protectedResponses(),
-    conversationIdParam,
-
-    ApiOperation({
-      summary: 'List messages of a conversation',
-      description:
-        'Returns messages from newest to oldest. Use nextCursor to load older messages when scrolling up in the chat interface.',
-    }),
-
-    ApiQuery({
-      name: 'cursor',
-      required: false,
-      description:
-        'nextCursor from the previous page. Omit to retrieve the latest messages.',
-      schema: {
-        type: 'string',
-        format: 'uuid',
-      },
-    }),
-
-    ApiQuery({
-      name: 'limit',
-      required: false,
-      description: 'Number of messages per page',
-      schema: {
-        type: 'integer',
-        minimum: 1,
-        maximum: 100,
-        default: 30,
-      },
-    }),
-
-    ApiResponse({
-      status: HttpStatus.OK,
-      description: 'Paginated messages returned',
-      schema: {
-        ...messageListResponseSwaggerSchema,
-        example: messageListResponseExample,
-      },
-    }),
-
-    ApiErrorResponse(
-      HttpStatus.BAD_REQUEST,
-      'Invalid conversation ID, query parameters or message cursor',
-    ),
 
     ApiErrorResponse(
       HttpStatus.NOT_FOUND,

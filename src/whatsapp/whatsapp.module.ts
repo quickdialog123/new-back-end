@@ -13,6 +13,7 @@ import { CatalogService } from './catalog/catalog.service.js';
 import { metaGraphErrorInterceptor } from './meta/meta-error-interceptor.js';
 import { TemplatesController } from './templates/templates.controller.js';
 import { TemplatesService } from './templates/templates.service.js';
+import { ConversationsModule } from '@quickdialog/conversations/conversations.module.js';
 
 @Module({
   imports: [
@@ -21,6 +22,7 @@ import { TemplatesService } from './templates/templates.service.js';
       timeout: '21s',
       interceptors: [metaGraphErrorInterceptor],
     }),
+    ConversationsModule,
   ],
   controllers: [
     WhatsappController,

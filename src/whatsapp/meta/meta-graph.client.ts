@@ -25,6 +25,7 @@ import type {
   MetaSystemUserResponse,
   MetaUploadSessionResponse,
   MetaUploadFileResponse,
+  MetaSendMessage,
 } from './meta.types.js';
 
 @Injectable()
@@ -295,30 +296,35 @@ export class MetaGraphClient {
     return data;
   }
 
-  async sendTemplateMessage(
+  async sendMetaMessage(
     phoneNumberId: string,
     accessToken: string,
     to: string,
-    templateName: string,
-    templateLanguage: string,
+    message: MetaSendMessage,
   ): Promise<string> {
+    const messagePayload =
+      message.type === 'text'
+        ? {
+            type: 'text',
+            text: { body: message.content },
+          }
+        : {
+            type: 'template',
+            template: {
+              name: message.templateName,
+              language: { code: message.templateLanguage },
+            },
+          };
     const { data } = await this.http.post<{
       messages?: { id: string }[];
-    }>(
-      `/${this.version}/${phoneNumberId}/messages`,
-      {
-        ...this.auth(accessToken),
-        json: {
-          messaging_product: 'whatsapp',
-          to,
-          type: 'template',
-          template: {
-            name: templateName,
-            language: { code: templateLanguage },
-          },
-        },
+    }>(`/${this.version}/${phoneNumberId}/messages`, {
+      ...this.auth(accessToken),
+      json: {
+        messaging_product: 'whatsapp',
+        to,
+        ...messagePayload,
       },
-    );
+    });
 
     const messageId = data.messages?.[0]?.id;
 

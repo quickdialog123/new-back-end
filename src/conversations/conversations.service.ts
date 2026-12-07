@@ -13,40 +13,16 @@ import { UserRole, type Prisma } from '@quickdialog/generated/prisma/client.js';
 import type {
   CreateConversationDTO,
   ListConversationsQueryDTO,
-  ListMessagesQueryDTO,
   MarkConversationAsReadDTO,
   UpdateConversationDTO,
 } from './schemas/conversation.schema.js';
 import { AuthenticatedUser } from '@quickdialog/auth/types/authenticated-user.type.js';
+import { messageSelect, paginate } from './conversations.utils.js';
 
 /**
  *  https://developers.facebook.com/documentation/business-messaging/whatsapp/messages/send-messages#customer-service-windows
  */
 const CUSTOMER_SERVICE_WINDOW_MS = 24 * 60 * 60 * 1000;
-
-const messageSelect = {
-  id: true,
-  conversationId: true,
-  whatsappId: true,
-  senderUserId: true,
-  direction: true,
-  source: true,
-  status: true,
-  type: true,
-  content: true,
-  metadata: true,
-  timestamp: true,
-  readAt: true,
-  createdAt: true,
-  updatedAt: true,
-
-  senderUser: {
-    select: {
-      id: true,
-      fullName: true,
-    },
-  },
-} satisfies Prisma.MessageSelect;
 
 const conversationSelect = {
   id: true,
@@ -80,6 +56,7 @@ const conversationSelect = {
       displayPhoneNumber: true,
       verifiedName: true,
       status: true,
+      phoneNumberId: true,
     },
   },
   messages: {
@@ -258,7 +235,7 @@ export class ConversationsService {
       take: limit + 1,
     });
 
-    const page = this.paginate(conversations, limit);
+    const page = paginate(conversations, limit);
 
     return {
       ...page,
@@ -282,63 +259,6 @@ export class ConversationsService {
     }
 
     return this.presentConversation(conversation);
-  }
-
-  async findMessages(
-    hotelId: string,
-    conversationId: string,
-    query: ListMessagesQueryDTO,
-  ) {
-    await this.assertConversation(hotelId, conversationId);
-
-    const { cursor, limit } = query;
-
-    const where: Prisma.MessageWhereInput = {
-      conversationId,
-      conversation: {
-        hotelId,
-      },
-    };
-
-    if (cursor) {
-      const boundary = await this.prisma.message.findFirst({
-        where: {
-          ...where,
-          id: cursor,
-        },
-        select: {
-          id: true,
-          timestamp: true,
-        },
-      });
-
-      if (!boundary) {
-        throw new BadRequestException('Invalid message cursor');
-      }
-
-      where.OR = [
-        {
-          timestamp: {
-            lt: boundary.timestamp,
-          },
-        },
-        {
-          timestamp: boundary.timestamp,
-          id: {
-            lt: boundary.id,
-          },
-        },
-      ];
-    }
-
-    const messages = await this.prisma.message.findMany({
-      where,
-      select: messageSelect,
-      orderBy: [{ timestamp: 'desc' }, { id: 'desc' }],
-      take: limit + 1,
-    });
-
-    return this.paginate(messages, limit);
   }
 
   async markAsRead(
@@ -540,26 +460,35 @@ export class ConversationsService {
     return conversation;
   }
 
-  private async assertConversation(
+  async getConversationWithAccessToken(
     hotelId: string,
     conversationId: string,
-  ): Promise<void> {
+  ) {
+    const conversationSelector = {
+      ...conversationSelect,
+      whatsappAccount: {
+        select: {
+          ...conversationSelect.whatsappAccount.select,
+          accessTokenEncrypted: true,
+        },
+      },
+    } satisfies Prisma.ConversationSelect;
     const conversation = await this.prisma.conversation.findFirst({
       where: {
         id: conversationId,
         hotelId,
       },
-      select: {
-        id: true,
-      },
+      select: conversationSelector,
     });
 
     if (!conversation) {
       throw new NotFoundException('Conversation not found');
     }
+
+    return this.presentConversation(conversation);
   }
 
-  private presentConversation(conversation: ConversationRecord) {
+  private presentConversation<T extends ConversationRecord>(conversation: T) {
     const { messages, lastIncomingAt, ...data } = conversation;
 
     const windowExpiresAt = lastIncomingAt
@@ -573,17 +502,6 @@ export class ConversationsService {
       windowExpiresAt,
       isWindowOpen:
         windowExpiresAt !== null && windowExpiresAt.getTime() > Date.now(),
-    };
-  }
-
-  private paginate<T extends { id: string }>(records: T[], limit: number) {
-    const hasMore = records.length > limit;
-    const items = records.slice(0, limit);
-
-    return {
-      items,
-      nextCursor: hasMore ? (items.at(-1)?.id ?? null) : null,
-      hasMore,
     };
   }
 }

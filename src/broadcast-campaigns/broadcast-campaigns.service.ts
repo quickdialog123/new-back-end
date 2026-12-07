@@ -354,12 +354,15 @@ export class BroadcastCampaignsService {
 
       const results = await Promise.allSettled(
         batch.map(async (recipient) => {
-          const messageId = await this.meta.sendTemplateMessage(
+          const messageId = await this.meta.sendMetaMessage(
             account.phoneNumberId,
             account.token,
             recipient.guest.phoneNumber,
-            campaign.templateName,
-            campaign.templateLanguage,
+            {
+              type: 'template',
+              templateName: campaign.templateName,
+              templateLanguage: campaign.templateLanguage,
+            },
           );
 
           return {
