@@ -12,6 +12,8 @@ import { AuthController } from '@quickdialog/auth/auth.controller.js';
 import { AuthService } from '@quickdialog/auth/auth.service.js';
 import { ConversationsController } from '@quickdialog/conversations/conversations.controller.js';
 import { ConversationsService } from '@quickdialog/conversations/conversations.service.js';
+import { MessagesController } from '@quickdialog/conversations/messages/messages.controller.js';
+import { MessagesService } from '@quickdialog/conversations/messages/messages.service.js';
 import { BroadcastCampaignsController } from '@quickdialog/broadcast-campaigns/broadcast-campaigns.controller.js';
 import { BroadcastCampaignsService } from '@quickdialog/broadcast-campaigns/broadcast-campaigns.service.js';
 import { HealthController } from '@quickdialog/health/health.controller.js';
@@ -46,6 +48,7 @@ describe('Swagger API contract', () => {
       controllers: [
         AuthController,
         ConversationsController,
+        MessagesController,
         BroadcastCampaignsController,
         HealthController,
         GuestsController,
@@ -58,6 +61,7 @@ describe('Swagger API contract', () => {
       providers: [
         { provide: AuthService, useValue: {} },
         { provide: ConversationsService, useValue: {} },
+        { provide: MessagesService, useValue: {} },
         { provide: BroadcastCampaignsService, useValue: {} },
         { provide: HealthService, useValue: {} },
         { provide: GuestsService, useValue: {} },
@@ -548,7 +552,10 @@ describe('Swagger API contract', () => {
     const create = document.paths['/api/conversations'].post!;
     const list = document.paths['/api/conversations'].get!;
     const get = document.paths['/api/conversations/{id}'].get!;
-    const messages = document.paths['/api/conversations/{id}/messages'].get!;
+    const messages =
+      document.paths['/api/conversations/{conversationId}/messages'].get!;
+    const sendMessage =
+      document.paths['/api/conversations/{conversationId}/messages'].post!;
     const read = document.paths['/api/conversations/{id}/read'].post!;
     const update = document.paths['/api/conversations/{id}'].patch!;
 
@@ -595,11 +602,55 @@ describe('Swagger API contract', () => {
     expect(get.responses).toHaveProperty('404');
     expect(messages.parameters).toEqual(
       expect.arrayContaining([
+        expect.objectContaining({ name: 'conversationId', in: 'path' }),
         expect.objectContaining({ name: 'cursor', in: 'query' }),
       ]),
     );
     expect(messages.responses).toHaveProperty('200');
     expect(messages.responses).toHaveProperty('400');
+    expect(sendMessage).toMatchObject({
+      summary: 'Send a message in a conversation',
+      requestBody: {
+        required: true,
+        content: {
+          'application/json': {
+            schema: {
+              oneOf: [
+                {
+                  type: 'object',
+                  required: ['type', 'content'],
+                  properties: {
+                    type: { type: 'string', enum: ['TEXT'] },
+                    content: { type: 'string', minLength: 1, maxLength: 4096 },
+                  },
+                },
+                {
+                  type: 'object',
+                  required: ['type', 'templateName', 'templateLanguage'],
+                  properties: {
+                    type: { type: 'string', enum: ['TEMPLATE'] },
+                    templateName: { type: 'string', minLength: 1 },
+                    templateLanguage: { type: 'string', minLength: 1 },
+                  },
+                },
+              ],
+            },
+          },
+        },
+      },
+    });
+    expect(sendMessage.parameters).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ name: 'conversationId', in: 'path' }),
+      ]),
+    );
+    expect(sendMessage.responses).toHaveProperty('201');
+    expect(sendMessage.responses['201']).toMatchObject({
+      description: expect.stringContaining('No response body is returned'),
+    });
+    expect(sendMessage.responses['201']).not.toHaveProperty('content');
+    expect(sendMessage.responses).toHaveProperty('400');
+    expect(sendMessage.responses).toHaveProperty('404');
     expect(read.requestBody).toMatchObject({
       content: {
         'application/json': { schema: { required: ['lastReadMessageId'] } },
