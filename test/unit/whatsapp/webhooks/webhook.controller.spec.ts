@@ -83,7 +83,7 @@ describe('WebhookController', () => {
       ],
     };
 
-    await expect(controller.receive(payload)).resolves.toEqual({
+    expect(controller.receive(payload)).toEqual({
       received: true,
     });
     expect(webhookService.receive).toHaveBeenCalledWith(payload);

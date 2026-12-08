@@ -71,8 +71,6 @@ export class ConversationsController {
     @Param({ schema: conversationIdParamSchema })
     { id }: ConversationIdParamDTO,
   ) {
-    const conversations = this.conversationsService.findOne(user.hotelId!, id);
-
     return this.conversationsService.findOne(user.hotelId!, id);
   }
 

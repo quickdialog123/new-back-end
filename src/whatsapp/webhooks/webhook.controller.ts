@@ -67,7 +67,7 @@ export class WebhookController {
     }
 */
 
-    this.webhookService.receive(payload);
+    void this.webhookService.receive(payload);
 
     return {
       received: true,

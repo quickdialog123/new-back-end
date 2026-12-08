@@ -5,11 +5,7 @@ import {
 } from '@nestjs/common';
 import { ListMessagesQueryDTO } from '../schemas/conversation.schema.js';
 import { PrismaService } from '@quickdialog/database/prisma.service.js';
-import {
-  Message,
-  MessageStatus,
-  Prisma,
-} from '@quickdialog/generated/prisma/client.js';
+import { MessageStatus, Prisma } from '@quickdialog/generated/prisma/client.js';
 import { messageSelect, paginate } from '../conversations.utils.js';
 import {
   ConversationWhatsAppAccount,

@@ -428,9 +428,11 @@ describe('MessagesService', () => {
       {
         getConversationWithAccessToken: vi.fn().mockResolvedValue({
           id: MOCK_DB_FIELDS.conversationId,
+          lastIncomingAt: null,
           guest: { phoneNumber: MOCK_DB_FIELDS.guestPhoneNumber },
           whatsappAccount: {
             phoneNumberId: MOCK_DB_FIELDS.phoneNumberId,
+            status: 'CONNECTED',
             accessTokenEncrypted: encryptMetaToken(
               'access-token',
               encryptionKey,
