@@ -26,4 +26,29 @@ describe('MessagesController', () => {
       query,
     );
   });
+
+  it('sends a message for the authenticated user and conversation', async () => {
+    const result = { id: 'message-id' };
+    const messagesService = { sendMessage: vi.fn().mockResolvedValue(result) };
+    const controller = new MessagesController(messagesService as never);
+    const user: AuthenticatedUser = {
+      userId: 'user-id',
+      hotelId: 'hotel-id',
+      sessionId: 'session-id',
+      role: 'STAFF',
+    };
+    const params = { conversationId: 'conversation-id' };
+    const body = { type: 'TEXT', content: 'Hello' } as never;
+
+    await expect(controller.sendMessage(user, params, body)).resolves.toBe(
+      result,
+    );
+
+    expect(messagesService.sendMessage).toHaveBeenCalledExactlyOnceWith(
+      'hotel-id',
+      'user-id',
+      'conversation-id',
+      body,
+    );
+  });
 });

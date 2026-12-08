@@ -623,4 +623,50 @@ describe('MetaGraphClient', () => {
       client.disconnectCatalogFromWaba('waba-id', 'catalog-id', 'access-token'),
     ).rejects.toThrow('Meta did not disconnect the catalog');
   });
+
+  it('returns template data from Meta template endpoints', async () => {
+    const template = { id: 'template-id', name: 'welcome' };
+    get
+      .mockResolvedValueOnce({ data: { data: [template] } })
+      .mockResolvedValueOnce({ data: { data: [template] } })
+      .mockResolvedValueOnce({ data: template });
+    post
+      .mockResolvedValueOnce({ data: { id: 'submission-id' } })
+      .mockResolvedValueOnce({ data: { success: true } });
+    remove.mockResolvedValueOnce({ data: { success: true } });
+
+    await expect(
+      client.findTemplate('waba-id', 'token', 'welcome', 'en'),
+    ).resolves.toEqual({
+      data: [template],
+    });
+    await expect(client.listTemplates('waba-id', 'token')).resolves.toEqual({
+      data: [template],
+    });
+    await expect(client.getTemplate('template-id', 'token')).resolves.toEqual(
+      template,
+    );
+    await expect(
+      client.createTemplate('waba-id', 'token', { name: 'welcome' } as never),
+    ).resolves.toEqual({ id: 'submission-id' });
+    await expect(
+      client.editTemplate('template-id', 'token', {
+        category: 'UTILITY',
+      } as never),
+    ).resolves.toEqual({ success: true });
+    await expect(
+      client.deleteTemplate('waba-id', 'template-id', 'welcome', 'token'),
+    ).resolves.toEqual({ success: true });
+  });
+
+  it('requires Meta to return a message ID when sending', async () => {
+    post.mockResolvedValueOnce({ data: { messages: [] } });
+
+    await expect(
+      client.sendMetaMessage('phone-id', 'token', '+15550102000', {
+        type: 'text',
+        content: 'Hello',
+      }),
+    ).rejects.toThrow('Meta did not return a message ID');
+  });
 });

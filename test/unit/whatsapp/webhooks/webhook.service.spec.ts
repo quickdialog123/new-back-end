@@ -122,4 +122,25 @@ describe('WebhookService', () => {
 
     expect(logger.info).toHaveBeenCalledOnce();
   });
+
+  it('ignores non-message changes and warns when message metadata has no phone ID', async () => {
+    await service.receive({
+      object: 'whatsapp_business_account',
+      entry: [
+        {
+          id: MOCK_WABA_ID,
+          changes: [
+            { field: 'account_update', value: {} },
+            { field: 'messages', value: { metadata: {}, messages: [] } },
+          ],
+        },
+      ],
+    });
+
+    expect(logger.warn).toHaveBeenCalledWith(
+      { wabaId: MOCK_WABA_ID },
+      'WhatsApp webhook received without phone_number_id',
+    );
+    expect(messagesService.messageCreationHandler).not.toHaveBeenCalled();
+  });
 });

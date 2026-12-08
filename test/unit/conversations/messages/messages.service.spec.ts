@@ -102,7 +102,9 @@ describe('MessagesService', () => {
       id: MOCK_DB_FIELDS.whatsappAccountId,
       hotelId: MOCK_DB_FIELDS.hotelId,
     });
-    const upsertGuest = vi.fn().mockResolvedValue({ id: MOCK_DB_FIELDS.guestId });
+    const upsertGuest = vi
+      .fn()
+      .mockResolvedValue({ id: MOCK_DB_FIELDS.guestId });
     const upsertConversation = vi
       .fn()
       .mockResolvedValue({ id: MOCK_DB_FIELDS.conversationId });
@@ -410,6 +412,225 @@ describe('MessagesService', () => {
         }),
       }),
     );
+  });
+
+  it('does not notify when an inbound message is a duplicate', async () => {
+    const notifyMessage = vi.fn();
+    const service = new MessagesService(
+      {
+        whatsAppAccount: {
+          findFirst: vi.fn().mockResolvedValue({
+            id: MOCK_DB_FIELDS.whatsappAccountId,
+            hotelId: MOCK_DB_FIELDS.hotelId,
+          }),
+        },
+        guest: {
+          upsert: vi.fn().mockResolvedValue({ id: MOCK_DB_FIELDS.guestId }),
+        },
+        $transaction: vi.fn((callback) =>
+          callback({
+            conversation: {
+              upsert: vi.fn().mockResolvedValue({ id: 'conversation-id' }),
+            },
+            message: { createManyAndReturn: vi.fn().mockResolvedValue([]) },
+          }),
+        ),
+      } as never,
+      {} as never,
+      {} as never,
+      { notifyMessage } as never,
+      {} as never,
+    );
+
+    await service.messageCreationHandler(incomingMessage);
+
+    expect(notifyMessage).not.toHaveBeenCalled();
+  });
+
+  it('rejects a message status when no matching message exists', async () => {
+    const service = createMessagesService({
+      whatsAppAccount: {
+        findFirst: vi.fn().mockResolvedValue({
+          id: MOCK_DB_FIELDS.whatsappAccountId,
+          hotelId: MOCK_DB_FIELDS.hotelId,
+        }),
+      },
+      message: { findFirst: vi.fn().mockResolvedValue(null) },
+    });
+
+    await expect(
+      service.messageStatusHandler({
+        wabaId: MOCK_DB_FIELDS.wabaId,
+        phoneNumberId: MOCK_DB_FIELDS.phoneNumberId,
+        metaMessageId: 'missing-message',
+        status: 'delivered',
+        timestamp: '1760000000',
+        recipientId: 'recipient-id',
+        errors: [],
+      }),
+    ).rejects.toBeInstanceOf(NotFoundException);
+  });
+
+  it('rejects sending when the conversation does not exist', async () => {
+    const service = new MessagesService(
+      {} as never,
+      {
+        getConversationWithAccessToken: vi.fn().mockResolvedValue(null),
+      } as never,
+      {} as never,
+      {} as never,
+      {} as never,
+    );
+
+    await expect(
+      service.sendMessage('hotel-id', 'user-id', 'conversation-id', {
+        type: 'TEXT',
+        content: 'Hello',
+      }),
+    ).rejects.toBeInstanceOf(NotFoundException);
+  });
+
+  it('rejects sends within the WhatsApp customer-service window', async () => {
+    const service = new MessagesService(
+      {} as never,
+      {
+        getConversationWithAccessToken: vi.fn().mockResolvedValue({
+          lastIncomingAt: new Date(),
+          guest: { phoneNumber: 'guest-phone' },
+          whatsappAccount: { phoneNumberId: 'phone-id', status: 'CONNECTED' },
+        }),
+      } as never,
+      {} as never,
+      {} as never,
+      {} as never,
+    );
+
+    await expect(
+      service.sendMessage('hotel-id', 'user-id', 'conversation-id', {
+        type: 'TEXT',
+        content: 'Hello',
+      }),
+    ).rejects.toBeInstanceOf(BadRequestException);
+  });
+
+  it.each([
+    ['without a phone number ID', null, 'CONNECTED'],
+    ['with a disconnected account', 'phone-id', 'DISCONNECTED'],
+  ])('rejects sends %s', async (_reason, phoneNumberId, status) => {
+    const service = new MessagesService(
+      {} as never,
+      {
+        getConversationWithAccessToken: vi.fn().mockResolvedValue({
+          lastIncomingAt: null,
+          guest: { phoneNumber: 'guest-phone' },
+          whatsappAccount: { phoneNumberId, status },
+        }),
+      } as never,
+      {} as never,
+      {} as never,
+      {} as never,
+    );
+
+    await expect(
+      service.sendMessage('hotel-id', 'user-id', 'conversation-id', {
+        type: 'TEXT',
+        content: 'Hello',
+      }),
+    ).rejects.toBeInstanceOf(BadRequestException);
+  });
+
+  it('persists a successful outgoing message and advances conversation time', async () => {
+    const encryptionKey = Buffer.alloc(32, 7).toString('base64');
+    const updateMessage = vi.fn().mockResolvedValue({});
+    const updateConversation = vi
+      .fn()
+      .mockResolvedValue({ id: 'conversation-id' });
+    const sendMetaMessage = vi.fn().mockResolvedValue('meta-message-id');
+    const service = new MessagesService(
+      {
+        message: {
+          create: vi.fn().mockResolvedValue({ id: 'outgoing-message-id' }),
+          update: updateMessage,
+        },
+        conversation: { update: updateConversation },
+      } as never,
+      {
+        getConversationWithAccessToken: vi.fn().mockResolvedValue({
+          lastIncomingAt: null,
+          guest: { phoneNumber: 'guest-phone' },
+          whatsappAccount: {
+            phoneNumberId: 'phone-id',
+            status: 'CONNECTED',
+            accessTokenEncrypted: encryptMetaToken(
+              'access-token',
+              encryptionKey,
+            ),
+          },
+        }),
+      } as never,
+      { sendMetaMessage } as never,
+      { notifyMessage: vi.fn() } as never,
+      { getOrThrow: vi.fn().mockReturnValue(encryptionKey) } as never,
+    );
+
+    await service.sendMessage('hotel-id', 'user-id', 'conversation-id', {
+      type: 'TEXT',
+      content: 'Hello',
+    });
+
+    expect(sendMetaMessage).toHaveBeenCalledWith(
+      'phone-id',
+      'access-token',
+      'guest-phone',
+      { type: 'text', content: 'Hello' },
+    );
+    expect(updateMessage).toHaveBeenCalledWith({
+      where: { id: 'outgoing-message-id' },
+      data: { whatsappId: 'meta-message-id' },
+    });
+    expect(updateConversation).toHaveBeenCalledWith({
+      where: { id: 'conversation-id' },
+      data: { lastMessageAt: expect.any(Date) },
+    });
+  });
+
+  it('reports when the conversation disappears after sending', async () => {
+    const encryptionKey = Buffer.alloc(32, 7).toString('base64');
+    const service = new MessagesService(
+      {
+        message: {
+          create: vi.fn().mockResolvedValue({ id: 'outgoing-message-id' }),
+          update: vi.fn().mockResolvedValue({}),
+        },
+        conversation: { update: vi.fn().mockResolvedValue(null) },
+      } as never,
+      {
+        getConversationWithAccessToken: vi.fn().mockResolvedValue({
+          lastIncomingAt: null,
+          guest: { phoneNumber: 'guest-phone' },
+          whatsappAccount: {
+            phoneNumberId: 'phone-id',
+            status: 'CONNECTED',
+            accessTokenEncrypted: encryptMetaToken(
+              'access-token',
+              encryptionKey,
+            ),
+          },
+        }),
+      } as never,
+      {
+        sendMetaMessage: vi.fn().mockResolvedValue('meta-message-id'),
+      } as never,
+      {} as never,
+      { getOrThrow: vi.fn().mockReturnValue(encryptionKey) } as never,
+    );
+
+    await expect(
+      service.sendMessage('hotel-id', 'user-id', 'conversation-id', {
+        type: 'TEXT',
+        content: 'Hello',
+      }),
+    ).rejects.toBeInstanceOf(NotFoundException);
   });
 
   it('marks a rejected outgoing send failed and advances the conversation timestamp', async () => {
