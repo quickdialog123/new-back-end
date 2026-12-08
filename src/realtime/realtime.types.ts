@@ -4,9 +4,11 @@ import type { Message } from '@quickdialog/generated/prisma/client.js';
 
 export type ConversationEvent = {
   conversationId: string;
+  unreadCount: number;
 };
 
-export type MessageEvent = ConversationEvent & {
+export type MessageEvent = {
+  conversationId: string;
   message: Message;
 };
 

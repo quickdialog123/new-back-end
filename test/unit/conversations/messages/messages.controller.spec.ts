@@ -38,7 +38,11 @@ describe('MessagesController', () => {
       role: 'STAFF',
     };
     const params = { conversationId: 'conversation-id' };
-    const body = { type: 'TEXT', content: 'Hello' } as never;
+    const body = {
+      type: 'TEXT',
+      content: 'Hello',
+      idempotencyKey: '123e4567-e89b-12d3-a456-426614174000',
+    } as never;
 
     await expect(controller.sendMessage(user, params, body)).resolves.toBe(
       result,

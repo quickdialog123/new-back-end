@@ -618,19 +618,26 @@ describe('Swagger API contract', () => {
               oneOf: [
                 {
                   type: 'object',
-                  required: ['type', 'content'],
+                  required: ['type', 'content', 'idempotencyKey'],
                   properties: {
                     type: { type: 'string', enum: ['TEXT'] },
                     content: { type: 'string', minLength: 1, maxLength: 4096 },
+                    idempotencyKey: { type: 'string', format: 'uuid' },
                   },
                 },
                 {
                   type: 'object',
-                  required: ['type', 'templateName', 'templateLanguage'],
+                  required: [
+                    'type',
+                    'templateName',
+                    'templateLanguage',
+                    'idempotencyKey',
+                  ],
                   properties: {
                     type: { type: 'string', enum: ['TEMPLATE'] },
                     templateName: { type: 'string', minLength: 1 },
                     templateLanguage: { type: 'string', minLength: 1 },
+                    idempotencyKey: { type: 'string', format: 'uuid' },
                   },
                 },
               ],

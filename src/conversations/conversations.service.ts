@@ -138,6 +138,7 @@ export class ConversationsService {
         hotelId,
         'conversation.created',
         conversation.id,
+        conversation.unreadCount,
       );
     }
 
@@ -368,6 +369,7 @@ export class ConversationsService {
         hotelId,
         'conversation.updated',
         conversationId,
+        result.unreadCount,
       );
     }
 
@@ -390,6 +392,7 @@ export class ConversationsService {
       hotelId,
       'conversation.updated',
       conversation.id,
+      conversation.unreadCount,
     );
 
     return this.presentConversation(conversation);
@@ -426,7 +429,12 @@ export class ConversationsService {
       );
     }
 
-    this.realtime.notifyConversation(hotelId, 'conversation.updated', id);
+    this.realtime.notifyConversation(
+      hotelId,
+      'conversation.updated',
+      id,
+      conversation.unreadCount,
+    );
 
     return conversation;
   }
@@ -461,7 +469,12 @@ export class ConversationsService {
       throw new ConflictException('Conversation assignment has changed');
     }
 
-    this.realtime.notifyConversation(hotelId, 'conversation.updated', id);
+    this.realtime.notifyConversation(
+      hotelId,
+      'conversation.updated',
+      id,
+      conversation.unreadCount,
+    );
 
     return conversation;
   }

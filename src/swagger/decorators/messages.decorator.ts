@@ -88,32 +88,44 @@ export function ApiSendMessagesDocs() {
     ApiOperation({
       summary: 'Send a message in a conversation',
       description:
-        'Sends TEXT messages to the guest associated with the conversation. TEMPLATE payloads are accepted by validation, but template sending is not implemented yet. The endpoint returns no response body.',
+        'Sends TEXT messages to the guest associated with the conversation. Supply an idempotencyKey and reuse it when retrying the same send. Repeated requests do not send another message. TEMPLATE payloads are accepted by validation, but template sending is not implemented yet. No response body is returned.',
     }),
     ApiBody({
       schema: {
         oneOf: [
           {
             type: 'object',
-            required: ['type', 'content'],
+            required: ['type', 'content', 'idempotencyKey'],
             properties: {
               type: { type: 'string', enum: ['TEXT'] },
               content: { type: 'string', minLength: 1, maxLength: 4096 },
+              idempotencyKey: { type: 'string', format: 'uuid' },
             },
-            example: { type: 'TEXT', content: 'Your room is ready.' },
+            example: {
+              type: 'TEXT',
+              content: 'Your room is ready.',
+              idempotencyKey: 'da32e29e-25ab-48f7-8e72-3cef2b499512',
+            },
           },
           {
             type: 'object',
-            required: ['type', 'templateName', 'templateLanguage'],
+            required: [
+              'type',
+              'templateName',
+              'templateLanguage',
+              'idempotencyKey',
+            ],
             properties: {
               type: { type: 'string', enum: ['TEMPLATE'] },
               templateName: { type: 'string', minLength: 1 },
               templateLanguage: { type: 'string', minLength: 1 },
+              idempotencyKey: { type: 'string', format: 'uuid' },
             },
             example: {
               type: 'TEMPLATE',
               templateName: 'booking_confirmation',
               templateLanguage: 'en_US',
+              idempotencyKey: 'da32e29e-25ab-48f7-8e72-3cef2b499512',
             },
           },
         ],
@@ -125,6 +137,10 @@ export function ApiSendMessagesDocs() {
         'No response body is returned. TEMPLATE requests are not sent until template sending is implemented.',
     }),
     ApiErrorResponse(HttpStatus.BAD_REQUEST, 'Invalid message body'),
+    ApiErrorResponse(
+      HttpStatus.CONFLICT,
+      'Idempotency key was already used for a different message',
+    ),
     ApiErrorResponse(
       HttpStatus.NOT_FOUND,
       'Conversation not found for the authenticated hotel',

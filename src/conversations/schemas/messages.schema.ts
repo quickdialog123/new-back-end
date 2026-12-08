@@ -18,12 +18,14 @@ export const conversationMessagesParamSchema = z.object({
 const textMessageSchema = z.object({
   type: z.literal('TEXT'),
   content: z.string().trim().min(1).max(4096),
+  idempotencyKey: z.uuid(),
 });
 
 const templateMessageSchema = z.object({
   type: z.literal('TEMPLATE'),
   templateName: z.string().min(1),
   templateLanguage: z.string().min(1),
+  idempotencyKey: z.uuid(),
 });
 
 export const sendMessageSchema = z.discriminatedUnion('type', [

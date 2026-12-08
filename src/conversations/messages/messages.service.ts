@@ -1,5 +1,6 @@
 import {
   BadRequestException,
+  ConflictException,
   Injectable,
   NotFoundException,
 } from '@nestjs/common';
@@ -162,7 +163,7 @@ export class MessagesService {
 
       if (result.length === 0) return null;
 
-      await tx.conversation.update({
+      const updatedConversation = await tx.conversation.update({
         where: {
           id: conversation.id,
         },
@@ -171,6 +172,7 @@ export class MessagesService {
             increment: 1,
           },
         },
+        select: { unreadCount: true },
       });
 
       await tx.conversation.updateMany({
@@ -201,6 +203,7 @@ export class MessagesService {
 
       return {
         conversationId: conversation.id,
+        unreadCount: updatedConversation.unreadCount,
         messages: result,
       };
     });
@@ -210,6 +213,12 @@ export class MessagesService {
         whatsappAccount.hotelId,
         'message.created',
         notification.messages[0],
+      );
+      this.realtime.notifyConversation(
+        whatsappAccount.hotelId,
+        'conversation.updated',
+        notification.conversationId,
+        notification.unreadCount,
       );
     }
   }
@@ -252,6 +261,7 @@ export class MessagesService {
       },
       select: {
         id: true,
+        status: true,
       },
     });
 
@@ -263,9 +273,35 @@ export class MessagesService {
       (messageStatus) => messageStatus === status.toUpperCase(),
     );
 
+    const orderedStatuses = [
+      MessageStatus.SENT,
+      MessageStatus.DELIVERED,
+      MessageStatus.READ,
+    ];
+    const incomingStatusIndex = orderedStatuses.indexOf(
+      normalizedStatus as (typeof orderedStatuses)[number],
+    );
+    const currentStatusIndex = orderedStatuses.indexOf(
+      message.status as (typeof orderedStatuses)[number],
+    );
+
+    if (
+      incomingStatusIndex !== -1 &&
+      currentStatusIndex > incomingStatusIndex
+    ) {
+      return;
+    }
     const updatedMessage = await this.prisma.message.update({
       where: {
         id: message.id,
+        ...(incomingStatusIndex !== -1 &&
+        incomingStatusIndex < orderedStatuses.length - 1
+          ? {
+              status: {
+                notIn: orderedStatuses.slice(incomingStatusIndex + 1),
+              },
+            }
+          : {}),
       },
       data: {
         status: normalizedStatus ?? MessageStatus.UNKNOWN,
@@ -295,6 +331,22 @@ export class MessagesService {
     conversationId: string,
     body: SendMessageDTO,
   ) {
+    if (body.type === 'TEXT') {
+      const existingMessage = await this.prisma.message.findUnique({
+        where: { idempotencyKey: body.idempotencyKey },
+      });
+
+      if (existingMessage) {
+        this.assertSameIdempotentMessage(
+          existingMessage,
+          userId,
+          conversationId,
+          body.content,
+        );
+        return;
+      }
+    }
+
     const conversation =
       await this.conversationService.getConversationWithAccessToken(
         hotelId,
@@ -315,11 +367,13 @@ export class MessagesService {
     }
 
     if (
-      conversation.lastIncomingAt &&
-      conversation.lastIncomingAt > new Date(Date.now() - 24 * 60 * 60 * 1000)
+      body.type === 'TEXT' &&
+      (!conversation.lastIncomingAt ||
+        conversation.lastIncomingAt <=
+          new Date(Date.now() - 24 * 60 * 60 * 1000))
     ) {
       throw new BadRequestException(
-        'Cannot send message to a conversation with an incoming message in the last 24 hours',
+        'Cannot send a text message outside the 24-hour customer-service window',
       );
     }
 
@@ -327,12 +381,14 @@ export class MessagesService {
       case 'TEXT':
         await this.sendTextMessage(
           userId,
+          hotelId,
           conversation.whatsappAccount,
           conversationId,
           conversation.guest.phoneNumber,
           body.content,
+          body.idempotencyKey,
         );
-        break;
+        return;
       case 'TEMPLATE':
         await this.sendTemplateMessage(
           userId,
@@ -360,29 +416,72 @@ export class MessagesService {
         'Conversation not found after sending message',
       );
     }
+    this.realtime.notifyConversation(
+      hotelId,
+      'conversation.updated',
+      conversationId,
+      updatedConversation.unreadCount,
+    );
   }
 
   private async sendTextMessage(
     userId: string,
+    hotelId: string,
     whatsappAccount: ConversationWhatsAppAccount,
     conversationId: string,
     phoneNumber: string,
     content: string,
+    idempotencyKey: string,
   ) {
     const messageTimestamp = new Date();
-    const message = await this.prisma.message.create({
-      data: {
+    let message;
+    try {
+      message = await this.prisma.message.create({
+        data: {
+          conversationId,
+          direction: 'OUTGOING',
+          source: 'STAFF',
+          status: 'PENDING',
+          type: 'TEXT',
+          idempotencyKey,
+          senderUserId: userId,
+          content,
+          timestamp: messageTimestamp,
+        },
+      });
+    } catch (error) {
+      if (!this.isUniqueConstraintViolation(error)) throw error;
+
+      const existingMessage = await this.prisma.message.findUnique({
+        where: { idempotencyKey },
+      });
+      if (!existingMessage) throw error;
+
+      this.assertSameIdempotentMessage(
+        existingMessage,
+        userId,
         conversationId,
-        direction: 'OUTGOING',
-        source: 'STAFF',
-        status: 'PENDING',
-        type: 'TEXT',
-        idempotencyKey: randomUUID(),
-        senderUserId: userId,
         content,
-        timestamp: messageTimestamp,
-      },
+      );
+      return;
+    }
+
+    const updatedConversation = await this.prisma.conversation.update({
+      where: { id: conversationId },
+      data: { lastMessageAt: messageTimestamp },
     });
+    if (!updatedConversation) {
+      throw new NotFoundException(
+        'Conversation not found after sending message',
+      );
+    }
+    this.realtime.notifyMessage(hotelId, 'message.created', message);
+    this.realtime.notifyConversation(
+      hotelId,
+      'conversation.updated',
+      conversationId,
+      updatedConversation.unreadCount,
+    );
 
     const encryptionKey = this.config.getOrThrow<string>(
       'meta.tokenEncryptionKey',
@@ -400,14 +499,11 @@ export class MessagesService {
         },
       );
     } catch (error) {
-      await this.prisma.message.update({
+      const failedMessage = await this.prisma.message.update({
         where: { id: message.id },
         data: { status: MessageStatus.FAILED },
       });
-      await this.prisma.conversation.update({
-        where: { id: conversationId },
-        data: { lastMessageAt: messageTimestamp },
-      });
+      this.realtime.notifyMessage(hotelId, 'message.updated', failedMessage);
       throw error;
     }
 
@@ -419,6 +515,42 @@ export class MessagesService {
         whatsappId: metaSendMessage,
       },
     });
+  }
+
+  private assertSameIdempotentMessage(
+    message: {
+      conversationId: string;
+      senderUserId: string | null;
+      direction: string;
+      source: string;
+      type: string;
+      content: string | null;
+    },
+    userId: string,
+    conversationId: string,
+    content: string,
+  ): void {
+    if (
+      message.conversationId !== conversationId ||
+      message.senderUserId !== userId ||
+      message.direction !== 'OUTGOING' ||
+      message.source !== 'STAFF' ||
+      message.type !== 'TEXT' ||
+      message.content !== content
+    ) {
+      throw new ConflictException(
+        'Idempotency key was already used for a different message',
+      );
+    }
+  }
+
+  private isUniqueConstraintViolation(error: unknown): boolean {
+    return (
+      typeof error === 'object' &&
+      error !== null &&
+      'code' in error &&
+      error.code === 'P2002'
+    );
   }
 
   private async sendTemplateMessage(

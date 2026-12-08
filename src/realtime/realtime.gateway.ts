@@ -105,8 +105,11 @@ export class RealtimeGateway
     hotelId: string,
     event: ConversationEventName,
     conversationId: string,
+    unreadCount: number,
   ): void {
-    this.server.to(this.hotelRoom(hotelId)).emit(event, { conversationId });
+    this.server
+      .to(this.hotelRoom(hotelId))
+      .emit(event, { conversationId, unreadCount });
   }
 
   notifyMessage(

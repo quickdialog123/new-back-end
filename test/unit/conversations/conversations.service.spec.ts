@@ -84,6 +84,7 @@ describe('ConversationsService', () => {
       hotelId,
       'conversation.created',
       conversationId,
+      1,
     );
 
     createMany.mockResolvedValueOnce({ count: 0 });
@@ -333,6 +334,7 @@ describe('ConversationsService', () => {
       hotelId,
       'conversation.updated',
       conversationId,
+      1,
     );
 
     tx.$queryRaw.mockResolvedValue([{ id: conversationId, unreadCount: 1 }]);
@@ -401,6 +403,7 @@ describe('ConversationsService', () => {
       hotelId,
       'conversation.updated',
       conversationId,
+      1,
     );
   });
 });
@@ -464,6 +467,7 @@ describe('Conversation assignment', () => {
           hotelId,
           'conversation.updated',
           conversationId,
+          1,
         );
       },
     );
@@ -535,6 +539,7 @@ describe('Conversation assignment', () => {
         hotelId,
         'conversation.updated',
         conversationId,
+        1,
       );
     });
 
@@ -556,6 +561,7 @@ describe('Conversation assignment', () => {
         hotelId,
         'conversation.updated',
         conversationId,
+        1,
       );
     });
 
