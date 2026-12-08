@@ -7,6 +7,11 @@ import { WebhookController } from '@quickdialog/whatsapp/webhooks/webhook.contro
 import { WebhookSignatureGuard } from '@quickdialog/whatsapp/webhooks/webhook-signature.guard.js';
 import { WebhookService } from '@quickdialog/whatsapp/webhooks/webhook.service.js';
 
+const MOCK_WABA_ID = 'REPLACE_WITH_WHATSAPP_ACCOUNT_WABA_ID';
+const MOCK_PHONE_NUMBER_ID = 'REPLACE_WITH_WHATSAPP_ACCOUNT_PHONE_NUMBER_ID';
+const MOCK_GUEST_PHONE_NUMBER = 'REPLACE_WITH_GUEST_PHONE_NUMBER';
+const MOCK_META_MESSAGE_ID = 'MOCK_META_MESSAGE_ID';
+
 describe('WebhookController', () => {
   let controller: WebhookController;
   const webhookService = { verify: vi.fn(), receive: vi.fn() };
@@ -41,10 +46,46 @@ describe('WebhookController', () => {
     );
   });
 
-  it('acknowledges webhook payloads after delegating them', () => {
-    const payload = { object: 'whatsapp_business_account' };
+  it('acknowledges webhook payloads after delegating them', async () => {
+    const payload = {
+      object: 'whatsapp_business_account',
+      entry: [
+        {
+          id: MOCK_WABA_ID,
+          changes: [
+            {
+              field: 'messages',
+              value: {
+                messaging_product: 'whatsapp',
+                metadata: {
+                  display_phone_number: 'MOCK_DISPLAY_PHONE_NUMBER',
+                  phone_number_id: MOCK_PHONE_NUMBER_ID,
+                },
+                contacts: [
+                  {
+                    profile: { name: 'Mock Guest' },
+                    wa_id: MOCK_GUEST_PHONE_NUMBER,
+                  },
+                ],
+                messages: [
+                  {
+                    id: MOCK_META_MESSAGE_ID,
+                    timestamp: '1504902988',
+                    from: MOCK_GUEST_PHONE_NUMBER,
+                    type: 'text',
+                    text: { body: 'Mock inbound message' },
+                  },
+                ],
+              },
+            },
+          ],
+        },
+      ],
+    };
 
-    expect(controller.receive(payload)).toEqual({ received: true });
+    expect(controller.receive(payload)).toEqual({
+      received: true,
+    });
     expect(webhookService.receive).toHaveBeenCalledWith(payload);
   });
 });

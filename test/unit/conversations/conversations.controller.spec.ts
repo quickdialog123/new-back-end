@@ -8,7 +8,6 @@ describe('ConversationsController', () => {
       findOrCreate: vi.fn(),
       findAll: vi.fn(),
       findOne: vi.fn(),
-      findMessages: vi.fn(),
       markAsRead: vi.fn(),
       update: vi.fn(),
       assign: vi.fn(),
@@ -32,7 +31,6 @@ describe('ConversationsController', () => {
       controller.findOrCreate(user, input),
       controller.findAll(user, query),
       controller.findOne(user, id),
-      controller.findMessages(user, id, { limit: 30 }),
       controller.markAsRead(user, id, {
         lastReadMessageId: 'message-id',
       }),
@@ -46,12 +44,6 @@ describe('ConversationsController', () => {
     expect(service.findAll).toHaveBeenCalledWith('hotel-id', query);
 
     expect(service.findOne).toHaveBeenCalledWith('hotel-id', 'conversation-id');
-
-    expect(service.findMessages).toHaveBeenCalledWith(
-      'hotel-id',
-      'conversation-id',
-      { limit: 30 },
-    );
 
     expect(service.markAsRead).toHaveBeenCalledWith(
       'hotel-id',

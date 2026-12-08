@@ -165,13 +165,31 @@ describe('Guests HTTP integration', () => {
     expect(deleted.statusCode).toBe(204);
   });
 
-  it('rejects guest creation without required details', async () => {
+  it('creates a lead guest with only a phone number', async () => {
     await setupOwner();
     const response = await app.inject({
       method: 'POST',
       url: '/api/guests',
       headers: headers(),
-      payload: { firstName: 'Incomplete', phoneNumber: '+1 555 010 0000' },
+      payload: { phoneNumber: '+1 555 010 0000' },
+    });
+
+    expect(response.statusCode).toBe(201);
+    expect(response.json()).toMatchObject({
+      phoneNumber: '+1 555 010 0000',
+      firstName: null,
+      lastName: null,
+      status: 'LEAD',
+    });
+  });
+
+  it('rejects guest creation without a phone number', async () => {
+    await setupOwner();
+    const response = await app.inject({
+      method: 'POST',
+      url: '/api/guests',
+      headers: headers(),
+      payload: { firstName: 'Incomplete' },
     });
 
     expect(response.statusCode).toBe(400);

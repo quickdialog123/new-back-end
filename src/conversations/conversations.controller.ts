@@ -18,7 +18,6 @@ import {
   ApiCreateConversationDocs,
   ApiGetConversationDocs,
   ApiListConversationsDocs,
-  ApiListConversationMessagesDocs,
   ApiMarkConversationAsReadDocs,
   ApiUpdateConversationDocs,
   ApiAssignConversationDocs,
@@ -29,13 +28,11 @@ import {
   conversationIdParamSchema,
   createConversationSchema,
   listConversationsQuerySchema,
-  listMessagesQuerySchema,
   markConversationAsReadSchema,
   updateConversationSchema,
   type CreateConversationDTO,
   type ConversationIdParamDTO,
   type ListConversationsQueryDTO,
-  type ListMessagesQueryDTO,
   type MarkConversationAsReadDTO,
   type UpdateConversationDTO,
 } from './schemas/conversation.schema.js';
@@ -75,18 +72,6 @@ export class ConversationsController {
     { id }: ConversationIdParamDTO,
   ) {
     return this.conversationsService.findOne(user.hotelId!, id);
-  }
-
-  @Get(':id/messages')
-  @ApiListConversationMessagesDocs()
-  findMessages(
-    @CurrentUser() user: AuthenticatedUser,
-    @Param({ schema: conversationIdParamSchema })
-    { id }: ConversationIdParamDTO,
-    @Query({ schema: listMessagesQuerySchema })
-    query: ListMessagesQueryDTO,
-  ) {
-    return this.conversationsService.findMessages(user.hotelId!, id, query);
   }
 
   @Post(':id/read')

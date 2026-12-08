@@ -1,16 +1,17 @@
 model Guest {
-  id               String   @id @default(uuid())
+  id               String      @id @default(uuid())
   hotelId          String
-  firstName        String
-  lastName         String
+  firstName        String?
+  lastName         String?
   email            String?
   phoneNumber      String
-  marketingConsent Boolean  @default(false)
+  marketingConsent Boolean?    @default(false)
   address          String?
-  checkInDate      DateTime @db.Date
-  checkOutDate     DateTime @db.Date
-  roomNumber       Int
-  floorNumber      Int
+  checkInDate      DateTime?   @db.Date
+  checkOutDate     DateTime?   @db.Date
+  roomNumber       Int?
+  floorNumber      Int?
+  status           GuestStatus @default(LEAD)
 
   hotel              Hotel                    @relation(fields: [hotelId], references: [id], onDelete: Restrict)
   broadcastCampaigns BroadcastCampaignGuest[]

@@ -101,32 +101,6 @@ describe('MetaGraphClient', () => {
     expect(config.getOrThrow).toHaveBeenCalledTimes(3);
   });
 
-  it('sends a template message with the shared JSON and auth options', async () => {
-    post.mockResolvedValueOnce({ data: { messages: [{ id: 'wamid.123' }] } });
-
-    await expect(
-      client.sendTemplateMessage(
-        'phone-id',
-        'access-token',
-        '+15550102000',
-        'summer_offer',
-        'en_US',
-      ),
-    ).resolves.toBe('wamid.123');
-    expect(post).toHaveBeenCalledWith('/v26.0/phone-id/messages', {
-      headers: { authorization: 'Bearer access-token' },
-      json: {
-        messaging_product: 'whatsapp',
-        to: '+15550102000',
-        type: 'template',
-        template: {
-          name: 'summer_offer',
-          language: { code: 'en_US' },
-        },
-      },
-    });
-  });
-
   it('discovers owned and client catalogs for a business', async () => {
     get
       .mockResolvedValueOnce({
@@ -152,6 +126,54 @@ describe('MetaGraphClient', () => {
       '/v26.0/business-id/client_product_catalogs?fields=id%2Cname%2Cproduct_count&limit=100',
       { headers: { authorization: 'Bearer access-token' } },
     );
+  });
+
+  it('sends text messages through sendMetaMessage', async () => {
+    post.mockResolvedValueOnce({ data: { messages: [{ id: 'wamid.text' }] } });
+
+    await expect(
+      client.sendMetaMessage('phone-id', 'access-token', '+15550102000', {
+        type: 'text',
+        content: 'Hello there',
+      }),
+    ).resolves.toBe('wamid.text');
+
+    expect(post).toHaveBeenCalledWith('/v26.0/phone-id/messages', {
+      headers: { authorization: 'Bearer access-token' },
+      json: {
+        messaging_product: 'whatsapp',
+        to: '+15550102000',
+        type: 'text',
+        text: { body: 'Hello there' },
+      },
+    });
+  });
+
+  it('sends template messages through sendMetaMessage', async () => {
+    post.mockResolvedValueOnce({
+      data: { messages: [{ id: 'wamid.template' }] },
+    });
+
+    await expect(
+      client.sendMetaMessage('phone-id', 'access-token', '+15550102000', {
+        type: 'template',
+        templateName: 'summer_offer',
+        templateLanguage: 'en_US',
+      }),
+    ).resolves.toBe('wamid.template');
+
+    expect(post).toHaveBeenCalledWith('/v26.0/phone-id/messages', {
+      headers: { authorization: 'Bearer access-token' },
+      json: {
+        messaging_product: 'whatsapp',
+        to: '+15550102000',
+        type: 'template',
+        template: {
+          name: 'summer_offer',
+          language: { code: 'en_US' },
+        },
+      },
+    });
   });
 
   it('lists catalog items with an optional cursor', async () => {
@@ -600,5 +622,51 @@ describe('MetaGraphClient', () => {
     await expect(
       client.disconnectCatalogFromWaba('waba-id', 'catalog-id', 'access-token'),
     ).rejects.toThrow('Meta did not disconnect the catalog');
+  });
+
+  it('returns template data from Meta template endpoints', async () => {
+    const template = { id: 'template-id', name: 'welcome' };
+    get
+      .mockResolvedValueOnce({ data: { data: [template] } })
+      .mockResolvedValueOnce({ data: { data: [template] } })
+      .mockResolvedValueOnce({ data: template });
+    post
+      .mockResolvedValueOnce({ data: { id: 'submission-id' } })
+      .mockResolvedValueOnce({ data: { success: true } });
+    remove.mockResolvedValueOnce({ data: { success: true } });
+
+    await expect(
+      client.findTemplate('waba-id', 'token', 'welcome', 'en'),
+    ).resolves.toEqual({
+      data: [template],
+    });
+    await expect(client.listTemplates('waba-id', 'token')).resolves.toEqual({
+      data: [template],
+    });
+    await expect(client.getTemplate('template-id', 'token')).resolves.toEqual(
+      template,
+    );
+    await expect(
+      client.createTemplate('waba-id', 'token', { name: 'welcome' } as never),
+    ).resolves.toEqual({ id: 'submission-id' });
+    await expect(
+      client.editTemplate('template-id', 'token', {
+        category: 'UTILITY',
+      } as never),
+    ).resolves.toEqual({ success: true });
+    await expect(
+      client.deleteTemplate('waba-id', 'template-id', 'welcome', 'token'),
+    ).resolves.toEqual({ success: true });
+  });
+
+  it('requires Meta to return a message ID when sending', async () => {
+    post.mockResolvedValueOnce({ data: { messages: [] } });
+
+    await expect(
+      client.sendMetaMessage('phone-id', 'token', '+15550102000', {
+        type: 'text',
+        content: 'Hello',
+      }),
+    ).rejects.toThrow('Meta did not return a message ID');
   });
 });

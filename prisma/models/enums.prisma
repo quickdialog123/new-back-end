@@ -16,6 +16,11 @@ enum BroadcastGuestStatus {
   FAILED
 }
 
+enum GuestStatus {
+  LEAD
+  BOOKED
+}
+
 enum BroadcastCampaignStatus {
   DRAFT
   SENDING

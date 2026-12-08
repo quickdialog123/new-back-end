@@ -35,6 +35,14 @@ export type MetaSendMessageResponse = {
   }>;
 };
 
+export type MetaSendMessage =
+  | { type: 'text'; content: string }
+  | {
+      type: 'template';
+      templateName: string;
+      templateLanguage: string;
+    };
+
 export type MetaRegisterPhoneNumberResponse = { success: boolean };
 
 export type MetaCatalog = {

@@ -251,57 +251,49 @@ describe('ConversationsService', () => {
     ).rejects.toBeInstanceOf(NotFoundException);
   });
 
-  it('paginates messages by timestamp and ID and rejects cross-conversation cursors', async () => {
-    const messageFindMany = vi
-      .fn()
-      .mockResolvedValue([{ id: 'message-2' }, { id: 'message-1' }]);
-    const service = new ConversationsService(
-      {
-        conversation: {
-          findFirst: vi.fn().mockResolvedValue({ id: conversationId }),
+  it('returns conversation details with the access token using a hotel-scoped lookup', async () => {
+    const accessTokenEncrypted = 'encrypted-access-token';
+    const findFirst = vi.fn().mockResolvedValue(
+      conversation({
+        whatsappAccount: {
+          id: '44444444-4444-4444-8444-444444444444',
+          displayPhoneNumber: '+15551111111',
+          verifiedName: 'Hotel',
+          status: 'CONNECTED',
+          phoneNumberId: 'phone-number-id',
+          accessTokenEncrypted,
         },
-        message: {
-          findFirst: vi.fn().mockResolvedValue({
-            id: 'message-2',
-            timestamp: new Date('2026-01-02T10:00:00.000Z'),
-          }),
-          findMany: messageFindMany,
-        },
-      } as never,
-      {} as never,
+      }),
     );
-    await expect(
-      service.findMessages(hotelId, conversationId, {
-        cursor: 'message-2',
-        limit: 1,
-      }),
-    ).resolves.toEqual({
-      items: [{ id: 'message-2' }],
-      nextCursor: 'message-2',
-      hasMore: true,
-    });
-    expect(messageFindMany).toHaveBeenCalledWith(
-      expect.objectContaining({
-        where: expect.objectContaining({ OR: expect.any(Array) }),
-        take: 2,
-      }),
+    const service = new ConversationsService(
+      { conversation: { findFirst } } as never,
+      {} as never,
     );
 
-    const invalid = new ConversationsService(
-      {
-        conversation: {
-          findFirst: vi.fn().mockResolvedValue({ id: conversationId }),
+    await expect(
+      service.getConversationWithAccessToken(hotelId, conversationId),
+    ).resolves.toMatchObject({
+      id: conversationId,
+      whatsappAccount: { accessTokenEncrypted },
+      lastMessage: null,
+      windowExpiresAt: new Date('2026-01-03T09:00:00.000Z'),
+    });
+    expect(findFirst).toHaveBeenCalledWith({
+      where: { id: conversationId, hotelId },
+      select: expect.objectContaining({
+        whatsappAccount: {
+          select: expect.objectContaining({ accessTokenEncrypted: true }),
         },
-        message: { findFirst: vi.fn().mockResolvedValue(null) },
-      } as never,
+      }),
+    });
+
+    const missing = new ConversationsService(
+      { conversation: { findFirst: vi.fn().mockResolvedValue(null) } } as never,
       {} as never,
     );
     await expect(
-      invalid.findMessages(hotelId, conversationId, {
-        cursor: 'message-2',
-        limit: 1,
-      }),
-    ).rejects.toBeInstanceOf(BadRequestException);
+      missing.getConversationWithAccessToken(hotelId, conversationId),
+    ).rejects.toBeInstanceOf(NotFoundException);
   });
 
   it('marks only unread incoming messages and notifies only for a state change', async () => {
@@ -385,16 +377,6 @@ describe('ConversationsService', () => {
         lastReadMessageId: 'message-id',
       }),
     ).rejects.toBeInstanceOf(BadRequestException);
-  });
-
-  it('rejects message requests for missing or cross-hotel conversations', async () => {
-    const service = new ConversationsService(
-      { conversation: { findFirst: vi.fn().mockResolvedValue(null) } } as never,
-      {} as never,
-    );
-    await expect(
-      service.findMessages(hotelId, conversationId, { limit: 30 }),
-    ).rejects.toBeInstanceOf(NotFoundException);
   });
 
   it('updates only the hotel conversation and emits an update', async () => {

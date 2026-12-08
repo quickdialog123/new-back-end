@@ -1,12 +1,13 @@
 import type { Server, Socket } from 'socket.io';
 import type { SocketSession } from '@quickdialog/auth/types/socket-session.type.js';
+import type { Message } from '@quickdialog/generated/prisma/client.js';
 
 export type ConversationEvent = {
   conversationId: string;
 };
 
 export type MessageEvent = ConversationEvent & {
-  messageId: string;
+  message: Message;
 };
 
 export type ConversationEventName =

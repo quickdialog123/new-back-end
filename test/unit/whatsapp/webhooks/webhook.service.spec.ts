@@ -5,11 +5,26 @@ import { PinoLogger } from 'nestjs-pino';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { WebhookService } from '@quickdialog/whatsapp/webhooks/webhook.service.js';
+import { MessagesService } from '@quickdialog/conversations/messages/messages.service.js';
+
+const MOCK_WABA_ID = 'REPLACE_WITH_WHATSAPP_ACCOUNT_WABA_ID';
+const MOCK_PHONE_NUMBER_ID = 'REPLACE_WITH_WHATSAPP_ACCOUNT_PHONE_NUMBER_ID';
+const MOCK_GUEST_PHONE_NUMBER = 'REPLACE_WITH_GUEST_PHONE_NUMBER';
+const MOCK_META_MESSAGE_ID = 'MOCK_META_MESSAGE_ID';
 
 describe('WebhookService', () => {
   let service: WebhookService;
   const config = { getOrThrow: vi.fn(() => 'verify-token') };
-  const logger = { setContext: vi.fn(), info: vi.fn() };
+  const logger = {
+    setContext: vi.fn(),
+    info: vi.fn(),
+    warn: vi.fn(),
+    error: vi.fn(),
+  };
+  const messagesService = {
+    messageCreationHandler: vi.fn().mockResolvedValue(undefined),
+    messageStatusHandler: vi.fn().mockResolvedValue(undefined),
+  };
 
   beforeEach(async () => {
     vi.clearAllMocks();
@@ -18,6 +33,7 @@ describe('WebhookService', () => {
         WebhookService,
         { provide: ConfigService, useValue: config },
         { provide: PinoLogger, useValue: logger },
+        { provide: MessagesService, useValue: messagesService },
       ],
     }).compile();
     service = moduleRef.get(WebhookService);
@@ -42,21 +58,21 @@ describe('WebhookService', () => {
     },
   );
 
-  it('logs inbound messages and delivery statuses', () => {
-    service.receive({
+  it('awaits inbound message and delivery status processing', async () => {
+    await service.receive({
       object: 'whatsapp_business_account',
       entry: [
         {
-          id: 'waba-id',
+          id: MOCK_WABA_ID,
           changes: [
             {
               field: 'messages',
               value: {
-                metadata: { phone_number_id: 'phone-id' },
+                metadata: { phone_number_id: MOCK_PHONE_NUMBER_ID },
                 messages: [
                   {
-                    id: 'message-id',
-                    from: 'guest-id',
+                    id: MOCK_META_MESSAGE_ID,
+                    from: MOCK_GUEST_PHONE_NUMBER,
                     timestamp: '1',
                     type: 'text',
                     text: { body: 'Hello' },
@@ -67,7 +83,7 @@ describe('WebhookService', () => {
                     id: 'status-id',
                     status: 'delivered',
                     timestamp: '2',
-                    recipient_id: 'guest-id',
+                    recipient_id: MOCK_GUEST_PHONE_NUMBER,
                     errors: [{ code: 1 }],
                   },
                 ],
@@ -78,23 +94,53 @@ describe('WebhookService', () => {
       ],
     });
 
-    expect(logger.info).toHaveBeenCalledTimes(3);
-    expect(logger.info).toHaveBeenCalledWith(
-      expect.objectContaining({ metaMessageId: 'message-id', text: 'Hello' }),
-      'WhatsApp inbound message received',
-    );
-    expect(logger.info).toHaveBeenCalledWith(
-      expect.objectContaining({
-        metaMessageId: 'status-id',
-        status: 'delivered',
-      }),
-      'WhatsApp message status received',
-    );
+    expect(logger.info).toHaveBeenCalledOnce();
+    expect(messagesService.messageCreationHandler).toHaveBeenCalledWith({
+      wabaId: MOCK_WABA_ID,
+      phoneNumberId: MOCK_PHONE_NUMBER_ID,
+      metaMessageId: MOCK_META_MESSAGE_ID,
+      from: MOCK_GUEST_PHONE_NUMBER,
+      type: 'text',
+      text: 'Hello',
+      timestamp: '1',
+    });
+    expect(messagesService.messageStatusHandler).toHaveBeenCalledWith({
+      wabaId: MOCK_WABA_ID,
+      phoneNumberId: MOCK_PHONE_NUMBER_ID,
+      metaMessageId: 'status-id',
+      status: 'delivered',
+      timestamp: '2',
+      recipientId: MOCK_GUEST_PHONE_NUMBER,
+      errors: [{ code: 1 }],
+    });
   });
 
-  it('accepts webhook payloads without entries', () => {
-    service.receive({ object: 'whatsapp_business_account' });
+  it('accepts webhook payloads without entries', async () => {
+    await expect(
+      service.receive({ object: 'whatsapp_business_account' }),
+    ).resolves.toBeUndefined();
 
     expect(logger.info).toHaveBeenCalledOnce();
+  });
+
+  it('ignores non-message changes and warns when message metadata has no phone ID', async () => {
+    await service.receive({
+      object: 'whatsapp_business_account',
+      entry: [
+        {
+          id: MOCK_WABA_ID,
+          changes: [
+            { field: 'account_update', value: {} },
+            { field: 'messages', value: { metadata: {}, messages: [] } },
+          ],
+        },
+      ],
+    });
+
+    expect(logger.warn).toHaveBeenCalledWith(
+      { wabaId: MOCK_WABA_ID },
+      'WhatsApp webhook received without phone_number_id',
+    );
+    expect(messagesService.messageCreationHandler).not.toHaveBeenCalled();
   });
 });
