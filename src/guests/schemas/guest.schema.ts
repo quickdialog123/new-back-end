@@ -1,28 +1,41 @@
 import { z } from 'zod';
 
 const guestFields = {
-  firstName: z.string().trim().min(1).max(100),
-  lastName: z.string().trim().max(100),
-  email: z.string().trim().email().optional(),
+  firstName: z.string().trim().min(1).max(100).nullable().optional(),
+  lastName: z.string().trim().max(100).nullable().optional(),
+  email: z.string().trim().email().nullable().optional(),
   phoneNumber: z.string().trim().min(1).max(32),
-  marketingConsent: z.boolean(),
-  address: z.string().trim().optional(),
+  marketingConsent: z.boolean().nullable().optional(),
+  address: z.string().trim().nullable().optional(),
   checkInDate: z.iso
     .date()
-    .transform((value) => new Date(`${value}T00:00:00.000Z`)),
+    .transform((value) => new Date(`${value}T00:00:00.000Z`))
+    .nullable()
+    .optional(),
   checkOutDate: z.iso
     .date()
-    .transform((value) => new Date(`${value}T00:00:00.000Z`)),
-  roomNumber: z.int(),
-  floorNumber: z.int(),
+    .transform((value) => new Date(`${value}T00:00:00.000Z`))
+    .nullable()
+    .optional(),
+  roomNumber: z.int().nullable().optional(),
+  floorNumber: z.int().nullable().optional(),
 };
 
 export const createGuestSchema = z
-  .object({ ...guestFields, marketingConsent: z.boolean().default(false) })
-  .refine((guest) => guest.checkOutDate > guest.checkInDate, {
-    message: 'Check-out date must be after check-in date',
-    path: ['checkOutDate'],
-  });
+  .object({
+    ...guestFields,
+    marketingConsent: z.boolean().nullable().default(false),
+  })
+  .refine(
+    (guest) =>
+      guest.checkInDate == null ||
+      guest.checkOutDate == null ||
+      guest.checkOutDate > guest.checkInDate,
+    {
+      message: 'Check-out date must be after check-in date',
+      path: ['checkOutDate'],
+    },
+  );
 export type CreateGuestDTO = z.infer<typeof createGuestSchema>;
 
 export const bulkCreateGuestsSchema = z.object({
@@ -37,16 +50,16 @@ export type BulkDeleteGuestsDTO = z.infer<typeof bulkDeleteGuestsSchema>;
 
 export const updateGuestSchema = z
   .object({
-    firstName: guestFields.firstName.optional(),
-    lastName: guestFields.lastName.optional(),
+    firstName: guestFields.firstName,
+    lastName: guestFields.lastName,
     email: guestFields.email,
     phoneNumber: guestFields.phoneNumber.optional(),
-    marketingConsent: guestFields.marketingConsent.optional(),
+    marketingConsent: guestFields.marketingConsent,
     address: guestFields.address,
-    checkInDate: guestFields.checkInDate.optional(),
-    checkOutDate: guestFields.checkOutDate.optional(),
-    roomNumber: guestFields.roomNumber.optional(),
-    floorNumber: guestFields.floorNumber.optional(),
+    checkInDate: guestFields.checkInDate,
+    checkOutDate: guestFields.checkOutDate,
+    roomNumber: guestFields.roomNumber,
+    floorNumber: guestFields.floorNumber,
   })
   .refine(
     (input) => Object.values(input).some((value) => value !== undefined),
@@ -56,8 +69,8 @@ export const updateGuestSchema = z
   )
   .refine(
     (input) =>
-      input.checkInDate === undefined ||
-      input.checkOutDate === undefined ||
+      input.checkInDate == null ||
+      input.checkOutDate == null ||
       input.checkOutDate > input.checkInDate,
     {
       message: 'Check-out date must be after check-in date',

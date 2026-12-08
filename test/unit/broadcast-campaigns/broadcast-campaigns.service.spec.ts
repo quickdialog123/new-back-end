@@ -394,7 +394,7 @@ describe('BroadcastCampaignsService', () => {
           },
         ],
       }),
-      sendTemplateMessage: vi.fn().mockResolvedValue('wamid-1'),
+      sendMetaMessage: vi.fn().mockResolvedValue('wamid-1'),
     };
     const config = { getOrThrow: vi.fn().mockReturnValue(key) };
     const service = new BroadcastCampaignsService(
@@ -405,12 +405,15 @@ describe('BroadcastCampaignsService', () => {
 
     await service.start('hotel-1', 'campaign-1');
 
-    expect(meta.sendTemplateMessage).toHaveBeenCalledWith(
+    expect(meta.sendMetaMessage).toHaveBeenCalledWith(
       'phone-id',
       'access-token',
       '+15550102000',
-      'summer_offer',
-      'en_US',
+      {
+        type: 'template',
+        templateName: 'summer_offer',
+        templateLanguage: 'en_US',
+      },
     );
     await vi.waitFor(() => {
       expect(guestUpdate).toHaveBeenCalledWith({
@@ -543,7 +546,7 @@ describe('BroadcastCampaignsService', () => {
       findTemplate: vi.fn().mockResolvedValue({
         data: [{ name: 'summer_offer', language: 'en_US', status: 'APPROVED' }],
       }),
-      sendTemplateMessage: vi.fn().mockRejectedValue(
+      sendMetaMessage: vi.fn().mockRejectedValue(
         new HttpResponseError({
           method: 'POST',
           url: 'https://graph.facebook.com/messages',

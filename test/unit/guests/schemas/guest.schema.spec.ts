@@ -47,6 +47,23 @@ describe('bulkCreateGuestsSchema', () => {
     ).toBe(false);
   });
 
+  it('accepts a lead with only a phone number and nullable guest details', () => {
+    const parsed = createGuestSchema.safeParse({
+      phoneNumber: '+15550102000',
+      firstName: null,
+      lastName: null,
+      email: null,
+      marketingConsent: null,
+      address: null,
+      checkInDate: null,
+      checkOutDate: null,
+      roomNumber: null,
+      floorNumber: null,
+    });
+
+    expect(parsed.success).toBe(true);
+  });
+
   it('accepts an optional boolean marketing consent value', () => {
     expect(createGuestSchema.parse(guest(1)).marketingConsent).toBe(false);
     expect(
@@ -115,6 +132,15 @@ describe('updateGuestSchema', () => {
     const parsed = updateGuestSchema.parse({ checkInDate: '2026-11-19' });
 
     expect(parsed.checkInDate).toEqual(new Date('2026-11-19T00:00:00.000Z'));
+  });
+
+  it('accepts nullable stay dates and guest details when updating', () => {
+    expect(
+      updateGuestSchema.safeParse({
+        firstName: null,
+        checkInDate: null,
+      }).success,
+    ).toBe(true);
   });
 
   it('allows updating optional email and address fields', () => {

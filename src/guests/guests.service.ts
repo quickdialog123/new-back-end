@@ -21,6 +21,7 @@ const guestSelect = {
   checkOutDate: true,
   roomNumber: true,
   floorNumber: true,
+  status: true,
   createdAt: true,
   updatedAt: true,
 } as const;
@@ -31,14 +32,28 @@ export class GuestsService {
 
   create(hotelId: string, input: CreateGuestDTO) {
     return this.prisma.guest.create({
-      data: { ...input, hotelId },
+      data: {
+        ...input,
+        hotelId,
+        status:
+          input.checkInDate != null || input.checkOutDate != null
+            ? 'BOOKED'
+            : 'LEAD',
+      },
       select: guestSelect,
     });
   }
 
   createMany(hotelId: string, guests: CreateGuestDTO[]) {
     return this.prisma.guest.createMany({
-      data: guests.map((guest) => ({ ...guest, hotelId })),
+      data: guests.map((guest) => ({
+        ...guest,
+        hotelId,
+        status:
+          guest.checkInDate != null || guest.checkOutDate != null
+            ? 'BOOKED'
+            : 'LEAD',
+      })),
     });
   }
 
@@ -69,15 +84,15 @@ export class GuestsService {
 
   async update(hotelId: string, id: string, input: UpdateGuestDTO) {
     const existing = await this.findOne(hotelId, id);
-    const checkInTimestamp =
+    const checkInDate =
       input.checkInDate === undefined
-        ? existing.checkInDate.getTime()
-        : input.checkInDate.getTime();
-    const checkOutTimestamp =
+        ? existing.checkInDate
+        : input.checkInDate;
+    const checkOutDate =
       input.checkOutDate === undefined
-        ? existing.checkOutDate.getTime()
-        : input.checkOutDate.getTime();
-    if (checkOutTimestamp <= checkInTimestamp) {
+        ? existing.checkOutDate
+        : input.checkOutDate;
+    if (checkInDate && checkOutDate && checkOutDate <= checkInDate) {
       throw new BadRequestException(
         'Check-out date must be after check-in date',
       );

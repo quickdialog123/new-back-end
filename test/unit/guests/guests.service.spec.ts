@@ -12,11 +12,13 @@ import { GuestsService } from '@quickdialog/guests/guests.service.js';
 describe('GuestsService', () => {
   let service: GuestsService;
   const guestCreateMany = vi.fn();
+  const guestCreate = vi.fn();
   const guestDeleteMany = vi.fn();
   const guestFindFirst = vi.fn();
   const guestUpdateMany = vi.fn();
   const prisma = {
     guest: {
+      create: guestCreate,
       createMany: guestCreateMany,
       deleteMany: guestDeleteMany,
       findFirst: guestFindFirst,
@@ -66,9 +68,46 @@ describe('GuestsService', () => {
       data: guests.map((guest) => ({
         ...guest,
         hotelId: 'hotel-id',
+        status: 'BOOKED',
       })),
     });
     expect(result).toEqual({ count: 2 });
+  });
+
+  it('creates a lead when no stay dates are provided', async () => {
+    guestCreate.mockResolvedValue({ id: 'guest-id' });
+
+    await service.create('hotel-id', {
+      phoneNumber: '+15550102000',
+      marketingConsent: false,
+    });
+
+    expect(guestCreate).toHaveBeenCalledWith(
+      expect.objectContaining({
+        data: {
+          phoneNumber: '+15550102000',
+          marketingConsent: false,
+          hotelId: 'hotel-id',
+          status: 'LEAD',
+        },
+      }),
+    );
+  });
+
+  it('creates a booked guest when either stay date is provided', async () => {
+    guestCreate.mockResolvedValue({ id: 'guest-id' });
+
+    await service.create('hotel-id', {
+      phoneNumber: '+15550102000',
+      marketingConsent: false,
+      checkOutDate: new Date('2026-11-20T00:00:00.000Z'),
+    });
+
+    expect(guestCreate).toHaveBeenCalledWith(
+      expect.objectContaining({
+        data: expect.objectContaining({ status: 'BOOKED' }),
+      }),
+    );
   });
 
   it('bulk deletes only guests matching the authenticated hotel and IDs', async () => {

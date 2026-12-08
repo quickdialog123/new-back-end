@@ -97,19 +97,19 @@ describe('MessagesService', () => {
     ).rejects.toBeInstanceOf(NotFoundException);
   });
 
-  it('resolves the account and guest before upserting the conversation', async () => {
+  it('finds or creates a lead guest before upserting the conversation', async () => {
     const findAccount = vi.fn().mockResolvedValue({
       id: MOCK_DB_FIELDS.whatsappAccountId,
       hotelId: MOCK_DB_FIELDS.hotelId,
     });
-    const findGuest = vi.fn().mockResolvedValue({ id: MOCK_DB_FIELDS.guestId });
+    const upsertGuest = vi.fn().mockResolvedValue({ id: MOCK_DB_FIELDS.guestId });
     const upsertConversation = vi
       .fn()
       .mockResolvedValue({ id: MOCK_DB_FIELDS.conversationId });
     const createMessages = vi.fn().mockResolvedValue([{ id: 'message-id' }]);
     const prisma = {
       whatsAppAccount: { findFirst: findAccount },
-      guest: { findUnique: findGuest },
+      guest: { upsert: upsertGuest },
       $transaction: vi.fn((callback) =>
         callback({
           conversation: {
@@ -132,13 +132,19 @@ describe('MessagesService', () => {
       },
       select: { id: true, hotelId: true },
     });
-    expect(findGuest).toHaveBeenCalledWith({
+    expect(upsertGuest).toHaveBeenCalledWith({
       where: {
         phoneNumber_hotelId: {
           phoneNumber: MOCK_DB_FIELDS.guestPhoneNumber,
           hotelId: MOCK_DB_FIELDS.hotelId,
         },
       },
+      create: {
+        phoneNumber: MOCK_DB_FIELDS.guestPhoneNumber,
+        hotelId: MOCK_DB_FIELDS.hotelId,
+        status: 'LEAD',
+      },
+      update: {},
       select: { id: true },
     });
     expect(upsertConversation).toHaveBeenCalledWith({
@@ -193,7 +199,7 @@ describe('MessagesService', () => {
     const createMessages = vi.fn();
     const service = createMessagesService({
       whatsAppAccount: { findFirst: findAccount },
-      guest: { findUnique: vi.fn() },
+      guest: { upsert: vi.fn() },
       conversation: { upsert: vi.fn() },
       message: { createManyAndReturn: createMessages },
     } as never);
@@ -246,7 +252,7 @@ describe('MessagesService', () => {
         }),
       },
       guest: {
-        findUnique: vi.fn().mockResolvedValue({ id: MOCK_DB_FIELDS.guestId }),
+        upsert: vi.fn().mockResolvedValue({ id: MOCK_DB_FIELDS.guestId }),
       },
       $transaction: vi.fn(async (callback) => {
         const result = await callback(tx);
@@ -267,8 +273,7 @@ describe('MessagesService', () => {
     expect(notifyMessage).toHaveBeenCalledWith(
       MOCK_DB_FIELDS.hotelId,
       'message.created',
-      MOCK_DB_FIELDS.conversationId,
-      insertedMessage.id,
+      insertedMessage,
     );
   });
 
@@ -359,8 +364,7 @@ describe('MessagesService', () => {
     expect(notifyMessage).toHaveBeenCalledWith(
       MOCK_DB_FIELDS.hotelId,
       'message.updated',
-      MOCK_DB_FIELDS.conversationId,
-      updatedMessage.id,
+      updatedMessage,
     );
   });
 

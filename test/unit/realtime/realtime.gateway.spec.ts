@@ -225,8 +225,11 @@ describe('RealtimeGateway', () => {
     gateway.notifyMessage(
       'hotel-id',
       'message.updated',
-      'conversation-id',
-      'message-id',
+      {
+        id: 'message-id',
+        conversationId: 'conversation-id',
+        status: 'DELIVERED',
+      } as never,
     );
 
     expect(server.to).toHaveBeenNthCalledWith(1, 'hotel:hotel-id');
@@ -235,7 +238,11 @@ describe('RealtimeGateway', () => {
     });
     expect(emit).toHaveBeenNthCalledWith(2, 'message.updated', {
       conversationId: 'conversation-id',
-      messageId: 'message-id',
+      message: {
+        id: 'message-id',
+        conversationId: 'conversation-id',
+        status: 'DELIVERED',
+      },
     });
   });
 

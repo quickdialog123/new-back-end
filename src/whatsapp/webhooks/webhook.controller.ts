@@ -6,7 +6,6 @@ import {
   HttpStatus,
   Post,
   Query,
-  Req,
   UseGuards,
 } from '@nestjs/common';
 
@@ -47,9 +46,7 @@ export class WebhookController {
   @UseGuards(WebhookSignatureGuard)
   @HttpCode(HttpStatus.OK)
   @ApiReceiveWhatsAppWebhookDocs()
-  async receive(
-    @Body() payload: MetaWebhookPayload,
-  ): Promise<{ received: true }> {
+  receive(@Body() payload: MetaWebhookPayload): { received: boolean } {
     /*    const entry = payload.entry?.[0];
     const value = entry?.changes?.[0]?.value;
 
@@ -70,7 +67,7 @@ export class WebhookController {
     }
 */
 
-    await this.webhookService.receive(payload);
+    this.webhookService.receive(payload);
 
     return {
       received: true,

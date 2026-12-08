@@ -17,6 +17,7 @@ import {
   ConversationMessagesParamDTO,
   conversationMessagesParamSchema,
   SendMessageDTO,
+  sendMessageSchema,
 } from '../schemas/messages.schema.js';
 
 @Roles(UserRole.OWNER, UserRole.STAFF)
@@ -46,7 +47,8 @@ export class MessagesController {
     @CurrentUser() user: AuthenticatedUser,
     @Param({ schema: conversationMessagesParamSchema })
     { conversationId }: ConversationMessagesParamDTO,
-    @Body() body: SendMessageDTO,
+    @Body({ schema: sendMessageSchema })
+    body: SendMessageDTO,
   ) {
     return this.messagesService.sendMessage(
       user.hotelId!,

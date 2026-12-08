@@ -101,36 +101,28 @@ export class MessagesService {
   }: IncomingMessageInput) {
     if (type !== 'text') return;
 
-    const whatsappAccount = await this.prisma.whatsAppAccount.findFirst({
-      where: {
-        wabaId,
-        phoneNumberId,
-      },
-      select: {
-        id: true,
-        hotelId: true,
-      },
-    });
+    const whatsappAccount = await this.getWhatsAppAccount(
+      wabaId,
+      phoneNumberId,
+    );
 
-    if (!whatsappAccount) {
-      throw new NotFoundException('WhatsApp account not found');
-    }
-
-    const guest = await this.prisma.guest.findUnique({
+    const guest = await this.prisma.guest.upsert({
       where: {
         phoneNumber_hotelId: {
           phoneNumber: from,
           hotelId: whatsappAccount.hotelId,
         },
       },
+      create: {
+        phoneNumber: from,
+        hotelId: whatsappAccount.hotelId,
+        status: 'LEAD',
+      },
+      update: {},
       select: {
         id: true,
       },
     });
-
-    if (!guest) {
-      throw new NotFoundException('Guest not found for WhatsApp sender');
-    }
 
     const messageTimestamp = new Date(Number(timestamp) * 1000);
 
@@ -221,8 +213,7 @@ export class MessagesService {
       this.realtime.notifyMessage(
         whatsappAccount.hotelId,
         'message.created',
-        notification.conversationId,
-        notification.messages[0].id,
+        notification.messages[0],
       );
     }
   }
@@ -251,21 +242,10 @@ export class MessagesService {
       };
     }>;
   }) {
-    const whatsappAccount = await this.prisma.whatsAppAccount.findFirst({
-      where: {
-        wabaId,
-        phoneNumberId,
-      },
-      select: {
-        id: true,
-        hotelId: true,
-      },
-    });
-
-    if (!whatsappAccount) {
-      throw new NotFoundException('WhatsApp account not found');
-    }
-
+    const whatsappAccount = await this.getWhatsAppAccount(
+      wabaId,
+      phoneNumberId,
+    );
     const message = await this.prisma.message.findFirst({
       where: {
         whatsappId: metaMessageId,
@@ -309,8 +289,7 @@ export class MessagesService {
     this.realtime.notifyMessage(
       whatsappAccount.hotelId,
       'message.updated',
-      updatedMessage.conversationId,
-      updatedMessage.id,
+      updatedMessage,
     );
   }
 
@@ -330,9 +309,21 @@ export class MessagesService {
       throw new NotFoundException('Conversation not found');
     }
 
-    if (conversation.whatsappAccount.phoneNumberId === null) {
+    if (
+      conversation.whatsappAccount.phoneNumberId === null ||
+      conversation.whatsappAccount.status !== 'CONNECTED'
+    ) {
       throw new BadRequestException(
-        'Cannot send message to a conversation without a phone number ID',
+        'Cannot send message to a conversation without a phone number ID or with a disconnected WhatsApp account',
+      );
+    }
+
+    if (
+      conversation.lastIncomingAt &&
+      conversation.lastIncomingAt > new Date(Date.now() - 24 * 60 * 60 * 1000)
+    ) {
+      throw new BadRequestException(
+        'Cannot send message to a conversation with an incoming message in the last 24 hours',
       );
     }
 
@@ -461,5 +452,24 @@ export class MessagesService {
     if (!conversation) {
       throw new NotFoundException('Conversation not found');
     }
+  }
+
+  private async getWhatsAppAccount(wabaId: string, phoneNumberId: string) {
+    const whatsappAccount = await this.prisma.whatsAppAccount.findFirst({
+      where: {
+        wabaId,
+        phoneNumberId,
+      },
+      select: {
+        id: true,
+        hotelId: true,
+      },
+    });
+
+    if (!whatsappAccount) {
+      throw new NotFoundException('WhatsApp account not found');
+    }
+
+    return whatsappAccount;
   }
 }

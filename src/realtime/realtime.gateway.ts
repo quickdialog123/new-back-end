@@ -15,6 +15,7 @@ import type {
   RealtimeServer,
   RealtimeSocket,
 } from './realtime.types.js';
+import type { Message } from '@quickdialog/generated/prisma/client.js';
 import { PinoLogger } from 'nestjs-pino';
 
 @WebSocketGateway({
@@ -111,12 +112,11 @@ export class RealtimeGateway
   notifyMessage(
     hotelId: string,
     event: MessageEventName,
-    conversationId: string,
-    messageId: string,
+    message: Message,
   ): void {
     this.server.to(this.hotelRoom(hotelId)).emit(event, {
-      conversationId,
-      messageId,
+      conversationId: message.conversationId,
+      message,
     });
   }
 
