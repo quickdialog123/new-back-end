@@ -244,10 +244,12 @@ describe('Realtime integration', () => {
 
     await expect(firstCreated).resolves.toEqual({
       conversationId,
+      unreadCount: 0,
     });
 
     await expect(sameHotelCreated).resolves.toEqual({
       conversationId,
+      unreadCount: 0,
     });
 
     const firstUpdated = once(firstClient, 'conversation.updated');
@@ -265,10 +267,12 @@ describe('Realtime integration', () => {
 
     await expect(firstUpdated).resolves.toEqual({
       conversationId,
+      unreadCount: 0,
     });
 
     await expect(sameHotelUpdated).resolves.toEqual({
       conversationId,
+      unreadCount: 0,
     });
 
     await new Promise<void>((resolve) => setTimeout(resolve, 100));
