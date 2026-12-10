@@ -11,8 +11,16 @@ import {
   generateRefreshToken,
   hashRefreshToken,
 } from './auth.utils.js';
-import type { JwtPayload } from './schemas/jwt-payload.schema.js';
+import {
+  jwtPayloadSchema,
+  type JwtPayload,
+} from './schemas/jwt-payload.schema.js';
 import type { LoginDTO } from './schemas/login.schema.js';
+import type {
+  SocketRevocation,
+  SocketSession,
+} from './types/socket-session.type.js';
+import { Subject } from 'rxjs';
 
 const INVALID_CREDENTIALS_MESSAGE = 'Invalid email or password';
 
@@ -31,6 +39,13 @@ type AuthTokens = {
 
 @Injectable()
 export class AuthService {
+  /**
+   * https://rxjs.dev/api/index/class/Subject
+   */
+  private readonly socketRevocationsSubject = new Subject<SocketRevocation>();
+
+  readonly socketRevocations$ = this.socketRevocationsSubject.asObservable();
+
   constructor(
     private readonly prisma: PrismaService,
     private readonly jwtService: JwtService,
@@ -42,6 +57,9 @@ export class AuthService {
       where: {
         email: input.email,
       },
+      include: {
+        hotel: true,
+      },
     });
 
     const passwordValid = await bcrypt.compare(
@@ -49,7 +67,12 @@ export class AuthService {
       user?.passwordHash ?? DUMMY_PASSWORD_HASH,
     );
 
-    if (!user || !passwordValid || !user.active) {
+    if (
+      !user ||
+      !passwordValid ||
+      !user.active ||
+      !this.canAuthenticate(user)
+    ) {
       throw this.invalidCredentials();
     }
 
@@ -108,7 +131,11 @@ export class AuthService {
       },
 
       include: {
-        user: true,
+        user: {
+          include: {
+            hotel: true,
+          },
+        },
       },
     });
 
@@ -147,7 +174,10 @@ export class AuthService {
      * Disabled users cannot continue
      * refreshing existing sessions.
      */
-    if (!currentSession.user.active) {
+    if (
+      !currentSession.user.active ||
+      !this.canAuthenticate(currentSession.user)
+    ) {
       await this.revokeFamily(currentSession.familyId);
 
       throw this.invalidCredentials();
@@ -210,6 +240,11 @@ export class AuthService {
       throw this.invalidCredentials();
     }
 
+    this.socketRevocationsSubject.next({
+      scope: 'session',
+      id: currentSession.id,
+    });
+
     return {
       accessToken: await this.issueAccessToken(
         currentSession.user,
@@ -225,17 +260,25 @@ export class AuthService {
       return;
     }
 
-    await this.prisma.refreshSession.updateMany({
+    const sessions = await this.prisma.refreshSession.updateManyAndReturn({
       where: {
         tokenHash: hashRefreshToken(refreshToken),
-
         revokedAt: null,
       },
-
       data: {
         revokedAt: new Date(),
       },
+      select: {
+        id: true,
+      },
     });
+
+    for (const session of sessions) {
+      this.socketRevocationsSubject.next({
+        scope: 'session',
+        id: session.id,
+      });
+    }
   }
 
   async logoutAll(userId: string): Promise<void> {
@@ -244,23 +287,103 @@ export class AuthService {
         userId,
         revokedAt: null,
       },
-
       data: {
         revokedAt: new Date(),
       },
     });
+
+    this.socketRevocationsSubject.next({
+      scope: 'user',
+      id: userId,
+    });
+  }
+
+  async authenticateSocket(token: string): Promise<SocketSession> {
+    let payload: Record<string, unknown>;
+    let claims: JwtPayload;
+
+    try {
+      payload = await this.jwtService.verifyAsync<Record<string, unknown>>(
+        token,
+        {
+          algorithms: ['HS256'],
+          issuer: this.config.getOrThrow<string>('auth.accessToken.issuer'),
+          audience: this.config.getOrThrow<string>('auth.accessToken.audience'),
+        },
+      );
+      claims = jwtPayloadSchema.parse(payload);
+    } catch {
+      throw new UnauthorizedException();
+    }
+
+    if (
+      claims.role === 'SUPER_ADMIN' ||
+      typeof payload.exp !== 'number' ||
+      !Number.isSafeInteger(payload.exp)
+    ) {
+      throw new UnauthorizedException();
+    }
+
+    const now = new Date();
+
+    const session = await this.prisma.refreshSession.findFirst({
+      where: {
+        id: claims.sid,
+        userId: claims.sub,
+        revokedAt: null,
+        expiresAt: { gt: now },
+        absoluteExpiresAt: { gt: now },
+        user: {
+          active: true,
+          role: claims.role,
+          hotelId: claims.hotelId,
+          hotel: {
+            active: true,
+          },
+        },
+      },
+      select: {
+        familyId: true,
+        expiresAt: true,
+        absoluteExpiresAt: true,
+      },
+    });
+
+    if (!session) {
+      throw new UnauthorizedException();
+    }
+
+    return {
+      userId: claims.sub,
+      sessionId: claims.sid,
+      familyId: session.familyId,
+      hotelId: claims.hotelId,
+      expiresAt: Math.min(
+        payload.exp * 1000,
+        session.expiresAt.getTime(),
+        session.absoluteExpiresAt.getTime(),
+      ),
+    };
   }
 
   private async issueAccessToken(
     user: User,
     sessionId: string,
   ): Promise<string> {
-    const payload: JwtPayload = {
-      sub: user.id,
-      sid: sessionId,
-      hotelId: user.hotelId,
-      role: user.role,
-    };
+    const payload: JwtPayload =
+      user.role === 'SUPER_ADMIN'
+        ? {
+            sub: user.id,
+            sid: sessionId,
+            hotelId: user.hotelId,
+            role: user.role,
+          }
+        : {
+            sub: user.id,
+            sid: sessionId,
+            hotelId: user.hotelId!,
+            role: user.role,
+          };
 
     return this.jwtService.signAsync(payload);
   }
@@ -283,11 +406,21 @@ export class AuthService {
         familyId,
         revokedAt: null,
       },
-
       data: {
         revokedAt: new Date(),
       },
     });
+
+    this.socketRevocationsSubject.next({
+      scope: 'family',
+      id: familyId,
+    });
+  }
+
+  private canAuthenticate(
+    user: Pick<User, 'role'> & { hotel: { active: boolean } | null },
+  ): boolean {
+    return user.role === 'SUPER_ADMIN' || user.hotel?.active === true;
   }
 
   private invalidCredentials(): UnauthorizedException {
